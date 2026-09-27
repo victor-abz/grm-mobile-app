@@ -1,5 +1,5 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import React from 'react';
+import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   FlatList,
@@ -12,6 +12,8 @@ import {
 } from 'react-native';
 import dayjs from '../../../../utils/dayjs';
 import { colors } from '../../../../utils/colors';
+import { useCitizenPrivacy } from '../../../../hooks/useCitizenPrivacy';
+import { createLookupMap } from '../../../../utils/issueDetailUtils';
 
 const styles = StyleSheet.create({
   container: {
@@ -68,33 +70,36 @@ const styles = StyleSheet.create({
 });
 
 // definition of the Item, which will be rendered in the FlatList
-const Item = ({ item, onPress }) => {
+const Item = ({ item, onPress, typeMap, statusMap }) => {
   const { t } = useTranslation();
+  // Decorated accessors on the model are camelCase; the snake_case columns
+  // live on `_raw`. Reading `item.tracking_code` straight off the model gave
+  // undefined, which is why every row showed an empty reference and status.
+  const raw = item._raw || item;
+  // This list is reached from the header magnifier and is scoped by region,
+  // not by assignment, so it shows other officers' issues - including
+  // confidential ones. It has no userContext, so the hook falls back to the
+  // signed-in credentials.
+  const { maskCitizenName } = useCitizenPrivacy();
   return (
     <TouchableOpacity onPress={onPress} style={[styles.item]}>
       <View style={styles.itemContainer}>
         <View>
           <Text style={[styles.title]}>
-            {item.issue_type?.name} - {t('label_reference')} {item.tracking_code}
+            {typeMap.get(raw.issue_type) || t('information_not_available')} - {t('label_reference')}{' '}
+            {raw.tracking_code || raw.id}
           </Text>
           <Text style={[styles.subTitle]} numberOfLines={1}>
-            {item.title ? item.title : item.description}
+            {raw.title || raw.description}
           </Text>
           <Text style={[styles.subTitle]}>
-            {item.citizen}, {item.intake_date && dayjs(item.intake_date).format('DD-MMM-YYYY')}
-            ,{' '}
+            {maskCitizenName(raw, raw.citizen, t('anonymous'))}
+            {raw.intake_date ? `, ${dayjs(raw.intake_date).format('DD-MMM-YYYY')}` : ''}
           </Text>
           <Text style={styles.subTitle}>
             {t('status_label')}:{' '}
-            <Text
-              style={{
-                color:
-                  item.status?.id === 1 || item.status?.id === 2
-                    ? colors.inProgress
-                    : colors.primary,
-              }}
-            >
-              {item.status?.name}
+            <Text style={{ color: colors.primary }}>
+              {statusMap.get(raw.status) || t('information_not_available')}
             </Text>
           </Text>
         </View>
@@ -104,13 +109,17 @@ const Item = ({ item, onPress }) => {
   );
 };
 
-const searchFilter = (issue, searchPhrase) => {
+const searchFilter = (model, searchPhrase) => {
+  const issue = model?._raw || model;
   if (issue) {
-    const phrase = searchPhrase.toLowerCase();
+    // Both sides are folded. Only the phrase used to be lower-cased, so a
+    // search for "rdap" was compared against "RDAP-260727-6708" and matched
+    // nothing - the screen looked empty for every query a user would type.
+    const phrase = searchPhrase.trim().toLowerCase();
+    if (!phrase) return true;
     return (
-      issue.tracking_code?.includes(phrase) ||
-      false ||
-      issue.internal_code?.includes(phrase) ||
+      issue.tracking_code?.toLowerCase().includes(phrase) ||
+      issue.internal_code?.toLowerCase().includes(phrase) ||
       false
     );
   }
@@ -118,12 +127,17 @@ const searchFilter = (issue, searchPhrase) => {
 };
 
 // the filter
-const List = ({ searchPhrase, eadl, navigation, setClicked, data }) => {
+const List = ({ searchPhrase, eadl, navigation, setClicked, data, types = [], statuses = [] }) => {
+  const typeMap = useMemo(() => createLookupMap(types, 'typeName'), [types]);
+  const statusMap = useMemo(() => createLookupMap(statuses, 'statusName'), [statuses]);
+
   const renderItem = ({ item }) => {
     if (searchFilter(item, searchPhrase, eadl)) {
       return (
         <Item
           item={item}
+          typeMap={typeMap}
+          statusMap={statusMap}
           onPress={() =>
             navigation.navigate('IssueDetailTabs', {
               item,
@@ -143,7 +157,11 @@ const List = ({ searchPhrase, eadl, navigation, setClicked, data }) => {
           setClicked(false);
         }}
       >
-        <FlatList data={data} renderItem={renderItem} keyExtractor={(item) => item._id} />
+        <FlatList
+          data={data}
+          renderItem={renderItem}
+          keyExtractor={(item) => item.id || item._raw?.id}
+        />
       </View>
     </SafeAreaView>
   );

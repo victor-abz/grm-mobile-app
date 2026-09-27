@@ -5,7 +5,7 @@ import { ActivityIndicator } from 'react-native-paper';
 import List from '../components/List';
 import SearchBar from '../components/SearchBar';
 
-const Content = ({ issues, eadl }) => {
+const Content = ({ issues, types = [], statuses = [], eadl }) => {
   const navigation = useNavigation();
   const [searchPhrase, setSearchPhrase] = useState('');
   const [clicked, setClicked] = useState(false);
@@ -24,6 +24,8 @@ const Content = ({ issues, eadl }) => {
         <List
           searchPhrase={searchPhrase}
           data={issues}
+          types={types}
+          statuses={statuses}
           eadl={eadl}
           navigation={navigation}
           setClicked={setClicked}

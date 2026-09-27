@@ -11,6 +11,7 @@ import {
   enrichIssueData,
   checkUserAssignment,
   getDisplayValue,
+  isContentConfidential,
   processSatisfactionData,
   processAppealData,
   processResolutionData,
@@ -98,10 +99,18 @@ export const useIssueDetail = (issue, lookupData, currentUserId, t) => {
   }, []);
 
   // ========== DISPLAY VALUE HELPERS ==========
+  // Masks the citizen's identity on a confidential issue. The promise made at
+  // intake is "only the person resolving the issue will see the name", so this
+  // is for identity fields only - issue attributes use getDisplayLabel below.
   const getSecureDisplayValue = useCallback(
     (value, fallback = t('information_not_available')) =>
-      getDisplayValue(value, enrichedIssue, isUserAssigned, fallback),
+      getDisplayValue(value, enrichedIssue, isUserAssigned, fallback, t('confidential')),
     [enrichedIssue, isUserAssigned, t]
+  );
+
+  const getDisplayLabel = useCallback(
+    (value, fallback = t('information_not_available')) => value || fallback,
+    [t]
   );
 
   // ========== MEDIA MANAGEMENT ==========
@@ -198,6 +207,7 @@ export const useIssueDetail = (issue, lookupData, currentUserId, t) => {
 
     // Display helpers
     getSecureDisplayValue,
+    getDisplayLabel,
 
     // Media management
     mediaStates,
@@ -212,7 +222,6 @@ export const useIssueDetail = (issue, lookupData, currentUserId, t) => {
     setIsUpdating,
 
     // Utility functions
-    isContentConfidential:
-      enrichedIssue && isUserAssigned ? false : enrichedIssue?.citizen_type === 1,
+    isContentConfidential: isContentConfidential(enrichedIssue, isUserAssigned),
   };
 };

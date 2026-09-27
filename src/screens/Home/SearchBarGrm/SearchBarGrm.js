@@ -9,7 +9,7 @@ import { colors } from '../../../utils/colors';
 import { styles } from './SearchBarGrm.style';
 import Content from './containers';
 
-const SearchBarGrm = ({ issues = [] }) => {
+const SearchBarGrm = ({ issues = [], types = [], statuses = [] }) => {
   const { dataManager } = useContext(DataContext);
   const { credentials } = useContext(AuthContext);
   const username = credentials?.username;
@@ -62,7 +62,7 @@ const SearchBarGrm = ({ issues = [] }) => {
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView>
-        <Content issues={issues} eadl={eadl?.[0]} />
+        <Content issues={issues} types={types} statuses={statuses} eadl={eadl?.[0]} />
       </ScrollView>
     </SafeAreaView>
   );
@@ -73,6 +73,10 @@ const enhance = withObservables(['representative'], () => {
   try {
     return {
       issues: watermelonManager.observeIssues({}), // Get all issues reactively
+      // The rows show a type and a status, and the issue record only stores
+      // their ids - without these the search results rendered blank labels.
+      types: watermelonManager.getDatabase().get('grm_issue_types').query().observe(),
+      statuses: watermelonManager.getDatabase().get('grm_issue_statuses').query().observe(),
       // Note: representative data is now handled in the component state
     };
   } catch (error) {

@@ -10,6 +10,8 @@ import ListHeader from '../components/ListHeader';
 import TabIcon from '../../../../components/TabIcon';
 import PaginationControls from '../../../../components/PaginationControls';
 import { useIssueSearchPagination } from '../../../../hooks/useIssueSearchPagination';
+import { createLookupMap } from '../../../../utils/issueDetailUtils';
+import { useCitizenPrivacy } from '../../../../hooks/useCitizenPrivacy';
 
 const styles = StyleSheet.create({
   container: {
@@ -63,7 +65,10 @@ const styles = StyleSheet.create({
 const Item = ({ item, onPress, t, _currentDate }) => {
   const issueTypeLabel = item.typeLabel;
   const trackingCode = item.tracking_code || item.name;
-  const citizen = item.citizen || item.citizen_name;
+  // Already gated upstream: `citizenLabel` is the placeholder on a confidential
+  // issue this viewer is not resolving, so the row must not fall back to the
+  // raw citizen fields here.
+  const citizen = item.citizenLabel;
   const intakeDate = item.intake_date || item.creation;
   const { statusLabel } = item;
   const { regionLabel } = item;
@@ -122,9 +127,8 @@ const Content = ({
   const [_selectedId, _setSelectedId] = useState(null);
   const [_currentDate, _setCurrentDate] = useState(dayjs());
 
-  // Get current user ID from context
-  const currentUserId =
-    userContext?.user?.id || userContext?.user?.name || userContext?.user?.email;
+  // Shared with every other screen that renders a citizen's identity.
+  const { currentUserId, maskCitizenName } = useCitizenPrivacy(userContext);
 
   // Use the new pagination hook
   const {
@@ -146,19 +150,6 @@ const Content = ({
   });
 
   // Create lookup helper functions for efficient ID-to-label resolution
-  const createLookupMap = (items, labelField) => {
-    const map = new Map();
-    if (!items || !Array.isArray(items)) return map;
-
-    items.forEach((item) => {
-      if (item && item.id) {
-        const label = item[labelField] || item.id;
-        map.set(item.id, label);
-      }
-    });
-    return map;
-  };
-
   // Create lookup maps for all related data (memoized for performance)
   const lookupMaps = useMemo(
     () => ({
@@ -212,22 +203,33 @@ const Content = ({
         ...issueData,
 
         // Add resolved labels for display
-        categoryLabel: lookupMaps.categoryMap.get(issueData.category) || issueData.category,
-        typeLabel: lookupMaps.typeMap.get(issueData.issue_type) || issueData.issue_type,
-        statusLabel: lookupMaps.statusMap.get(issueData.status) || issueData.status,
+        categoryLabel:
+          lookupMaps.categoryMap.get(issueData.category) || t('information_not_available'),
+        typeLabel: lookupMaps.typeMap.get(issueData.issue_type) || t('information_not_available'),
+        statusLabel: lookupMaps.statusMap.get(issueData.status) || t('information_not_available'),
         ageGroupLabel:
-          lookupMaps.ageGroupMap.get(issueData.citizen_age_group) || issueData.citizen_age_group,
+          lookupMaps.ageGroupMap.get(issueData.citizen_age_group) || t('information_not_available'),
         citizenGroup1Label:
-          lookupMaps.citizenGroupMap.get(issueData.citizen_group_1) || issueData.citizen_group_1,
+          lookupMaps.citizenGroupMap.get(issueData.citizen_group_1) ||
+          t('information_not_available'),
         citizenGroup2Label:
-          lookupMaps.citizenGroupMap.get(issueData.citizen_group_2) || issueData.citizen_group_2,
+          lookupMaps.citizenGroupMap.get(issueData.citizen_group_2) ||
+          t('information_not_available'),
         regionLabel:
           lookupMaps.regionMap.get(issueData.administrative_region) ||
-          issueData.administrative_region,
-        projectLabel: lookupMaps.projectMap.get(issueData.project) || issueData.project,
-        reporterLabel: lookupMaps.userMap.get(issueData.reporter) || issueData.reporter,
-        assigneeLabel:
-          lookupMaps.userMap.get(issueData.assignee) || issueData.assignee || 'Unassigned',
+          t('information_not_available'),
+        projectLabel:
+          lookupMaps.projectMap.get(issueData.project) || t('information_not_available'),
+        // Gated here rather than in the row so the masked value is what the
+        // list actually holds - these rows sync by region, so they routinely
+        // include confidential issues belonging to other officers.
+        citizenLabel: maskCitizenName(
+          issueData,
+          issueData.citizen || issueData.citizen_name,
+          t('anonymous')
+        ),
+        reporterLabel: lookupMaps.userMap.get(issueData.reporter) || t('information_not_available'),
+        assigneeLabel: lookupMaps.userMap.get(issueData.assignee) || t('Pending Assignment'),
 
         // Format dates for display
         issueDateFormatted: issueData.issue_date
@@ -261,7 +263,7 @@ const Content = ({
 
     console.log(`✅ [IssueSearch] Enriched ${enrichedData.length} issues`);
     return enrichedData;
-  }, [issues, lookupMaps]);
+  }, [issues, lookupMaps, maskCitizenName, t]);
 
   // Issues are already filtered and sorted by the pagination hook - no manual filtering needed
 

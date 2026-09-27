@@ -3,18 +3,34 @@
  * Reduces complexity in IssueDetail component and follows DRY principles
  */
 
+import { CITIZEN_TYPE, getCitizenTypeLabel } from './utils';
+
+const toSnakeCase = (field) => field.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+
 /**
- * Create lookup map for efficient ID-to-label resolution
+ * Create lookup map for efficient ID-to-label resolution.
+ *
+ * A WatermelonDB model exposes camelCase accessors (`categoryName`) while its
+ * `_raw` object only carries the snake_case column names (`category_name`), so
+ * both spellings have to be tried. An entry is only added when a real label is
+ * found - mapping an id to itself would let callers print raw ids as labels.
  */
 export const createLookupMap = (items, labelField) => {
   const map = new Map();
   if (!items || !Array.isArray(items)) return map;
 
+  const rawField = toSnakeCase(labelField);
+
   items.forEach((item) => {
-    const itemData = item._raw || item;
-    if (itemData && itemData.id) {
-      const label = itemData[labelField] || itemData.name || itemData.id;
-      map.set(itemData.id, label);
+    if (!item) return;
+
+    const rawData = item._raw || item;
+    const id = rawData.id || item.id;
+    if (!id) return;
+
+    const label = item[labelField] || rawData[labelField] || rawData[rawField] || rawData.name;
+    if (label) {
+      map.set(id, label);
     }
   });
   return map;
@@ -69,22 +85,37 @@ export const checkUserAssignment = (enrichedIssue, currentUserId) => {
 };
 
 /**
- * Check if content should be confidential
+ * Check if content should be confidential.
+ *
+ * `citizen_type` is a Select field on the backend, so it holds one of the
+ * option strings - it is never a numeric index.
  */
 export const isContentConfidential = (enrichedIssue, isUserAssigned) =>
-  enrichedIssue?.citizen_type === 1 && !isUserAssigned;
+  enrichedIssue?.citizen_type === CITIZEN_TYPE.CONFIDENTIAL && !isUserAssigned;
 
 /**
  * Get display value with confidentiality check
  */
+/**
+ * Decide whether an issue's citizen identity must be hidden from this viewer.
+ *
+ * Confidentiality is promised to the citizen at intake, so it is a property of
+ * the issue - not of the screen that happens to be rendering it. Every surface
+ * that shows the name, or offers a way to reach the person, has to ask this,
+ * otherwise the promise only holds on whichever screen remembered to check.
+ */
+export const shouldMaskCitizenIdentity = (issue, currentUserId) =>
+  isContentConfidential(issue, checkUserAssignment(issue, currentUserId));
+
 export const getDisplayValue = (
   value,
   enrichedIssue,
   isUserAssigned,
-  fallback = 'Information not available'
+  fallback = 'Information not available',
+  confidentialLabel = 'Confidential'
 ) => {
   if (isContentConfidential(enrichedIssue, isUserAssigned)) {
-    return 'Confidential';
+    return confidentialLabel;
   }
   return value || fallback;
 };
@@ -198,43 +229,25 @@ export const enrichIssueData = (issue, lookupMaps, t) => {
     // Keep all original issue data
     ...rawData,
 
-    // Add resolved labels for display using corrected field names
-    categoryLabel:
-      lookupMaps.categoryMap.get(rawData.category) ||
-      rawData.category ||
-      t('information_not_available'),
-    typeLabel:
-      lookupMaps.typeMap.get(rawData.issue_type) ||
-      rawData.issue_type ||
-      t('information_not_available'),
-    statusLabel:
-      lookupMaps.statusMap.get(rawData.status) || rawData.status || t('information_not_available'),
+    // Add resolved labels for display using corrected field names.
+    // Never fall back to the stored value: it is an opaque record id, and
+    // printing it produces the "Category: t0iq37c27q" defect.
+    categoryLabel: lookupMaps.categoryMap.get(rawData.category) || t('information_not_available'),
+    typeLabel: lookupMaps.typeMap.get(rawData.issue_type) || t('information_not_available'),
+    statusLabel: lookupMaps.statusMap.get(rawData.status) || t('information_not_available'),
     ageGroupLabel:
-      lookupMaps.ageGroupMap.get(rawData.citizen_age_group) ||
-      rawData.citizen_age_group ||
-      t('information_not_available'),
+      lookupMaps.ageGroupMap.get(rawData.citizen_age_group) || t('information_not_available'),
     citizenGroup1Label:
-      lookupMaps.citizenGroupMap.get(rawData.citizen_group_1) ||
-      rawData.citizen_group_1 ||
-      t('information_not_available'),
+      lookupMaps.citizenGroupMap.get(rawData.citizen_group_1) || t('information_not_available'),
     citizenGroup2Label:
-      lookupMaps.citizenGroupMap.get(rawData.citizen_group_2) ||
-      rawData.citizen_group_2 ||
-      t('information_not_available'),
+      lookupMaps.citizenGroupMap.get(rawData.citizen_group_2) || t('information_not_available'),
     regionLabel:
-      lookupMaps.regionMap.get(rawData.administrative_region) ||
-      rawData.administrative_region ||
-      t('information_not_available'),
-    projectLabel:
-      lookupMaps.projectMap.get(rawData.project) ||
-      rawData.project ||
-      t('information_not_available'),
-    reporterLabel:
-      lookupMaps.userMap.get(rawData.reporter) ||
-      rawData.reporter ||
-      t('information_not_available'),
-    assigneeLabel:
-      lookupMaps.userMap.get(rawData.assignee) || rawData.assignee || t('Pending Assignment'),
+      lookupMaps.regionMap.get(rawData.administrative_region) || t('information_not_available'),
+    projectLabel: lookupMaps.projectMap.get(rawData.project) || t('information_not_available'),
+    reporterLabel: lookupMaps.userMap.get(rawData.reporter) || t('information_not_available'),
+    assigneeLabel: lookupMaps.userMap.get(rawData.assignee) || t('Pending Assignment'),
+    citizenTypeLabel:
+      getCitizenTypeLabel(rawData.citizen_type, t) || t('information_not_available'),
 
     // Format dates for display
     issueDateFormatted: rawData.issue_date ? new Date(rawData.issue_date).toLocaleDateString() : '',

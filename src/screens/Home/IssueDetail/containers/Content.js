@@ -19,10 +19,10 @@ import CustomSeparator from '../../../../components/CustomSeparator/CustomSepara
 import CollapsibleSection from '../../../../components/CollapsibleSection';
 import { colors } from '../../../../utils/colors';
 import { logger } from '../../../../utils/logger';
-import { citizenTypes } from '../../../../utils/utils';
 import { useIssueDetail } from '../../../../hooks/useIssueDetail';
 import watermelonManager from '../../../../database/watermelonManager';
 import { AttachmentList } from '../../../../components/AttachmentList/AttachmentList';
+import { useCitizenPrivacy } from '../../../../hooks/useCitizenPrivacy';
 
 const styles = StyleSheet.create({
   infoContainer: {
@@ -80,9 +80,9 @@ const Content = ({
   const { t } = useTranslation();
   const scrollViewRef = useRef();
 
-  // Get current user ID from context
-  const currentUserId =
-    userContext?.user?.id || userContext?.user?.name || userContext?.user?.email;
+  // Identify the viewer through the shared hook, so this screen and the list
+  // screens can never disagree about who is entitled to see a name.
+  const { currentUserId } = useCitizenPrivacy(userContext);
 
   // Memoize lookup data to prevent infinite re-renders
   const lookupData = useMemo(
@@ -107,6 +107,7 @@ const Content = ({
     collapsibleContent,
     toggleCollapsible,
     getSecureDisplayValue,
+    getDisplayLabel,
   } = useIssueDetail(issue, lookupData, currentUserId, t);
 
   // Log screen load
@@ -247,49 +248,37 @@ const Content = ({
             }}
           >
             <View style={{ flex: 1 }}>
-              {renderInfoField(t('type'), getSecureDisplayValue(enrichedIssue.typeLabel))}
-              {renderInfoField(
-                t('lodged_by'),
-                citizenTypes[enrichedIssue.citizen_type] ?? t('information_not_available')
-              )}
+              {renderInfoField(t('type'), getDisplayLabel(enrichedIssue.typeLabel))}
+              {renderInfoField(t('lodged_by'), getDisplayLabel(enrichedIssue.citizenTypeLabel))}
               {renderInfoField(t('name'), getSecureDisplayValue(enrichedIssue.citizen))}
-              {renderInfoField(t('age'), getSecureDisplayValue(enrichedIssue.ageGroupLabel))}
+              {renderInfoField(t('age'), getDisplayLabel(enrichedIssue.ageGroupLabel))}
 
+              {/* citizen_group_1 holds the citizen category (Citizen, Government,
+                  NGO/CSO) and citizen_group_2 the gender - not profession and
+                  education, which is what these rows used to claim. */}
               <View>
-                <Text style={[styles.subtitle, { marginBottom: 0 }]}>{t('profession')} </Text>
+                <Text style={[styles.subtitle, { marginBottom: 0 }]}>{t('citizen_group')} </Text>
                 <Text style={[styles.text, { marginBottom: 5 }]}>
-                  {getSecureDisplayValue(enrichedIssue.citizenGroup1Label)}
+                  {getDisplayLabel(enrichedIssue.citizenGroup1Label)}
                 </Text>
               </View>
 
               <View>
-                <Text style={[styles.subtitle, { marginBottom: 0 }]}>
-                  {t('educational_level')}{' '}
-                </Text>
+                <Text style={[styles.subtitle, { marginBottom: 0 }]}>{t('gender')} </Text>
                 <Text style={[styles.text, { marginBottom: 5 }]}>
-                  {getSecureDisplayValue(enrichedIssue.citizenGroup2Label)}
-                </Text>
-              </View>
-
-              <View>
-                <Text style={[styles.subtitle, { marginBottom: 0 }]}>{t('sub_type')} </Text>
-                <Text style={[styles.text, { marginBottom: 5 }]}>
-                  {getSecureDisplayValue(enrichedIssue.issue_sub_type?.name)}
+                  {getDisplayLabel(enrichedIssue.citizenGroup2Label)}
                 </Text>
               </View>
 
               <View>
                 <Text style={[styles.subtitle, { marginBottom: 0 }]}>{t('category')} </Text>
                 <Text style={[styles.text, { marginBottom: 5 }]}>
-                  {enrichedIssue.categoryLabel}
+                  {getDisplayLabel(enrichedIssue.categoryLabel)}
                 </Text>
               </View>
 
-              {renderInfoField(t('location'), getSecureDisplayValue(enrichedIssue.regionLabel))}
-              {renderInfoField(
-                t('assigned_to'),
-                enrichedIssue.assignee?.name ?? t('Pending Assignment')
-              )}
+              {renderInfoField(t('location'), getDisplayLabel(enrichedIssue.regionLabel))}
+              {renderInfoField(t('assigned_to'), enrichedIssue.assigneeLabel)}
 
               {/* Attachments */}
               {renderAttachments()}

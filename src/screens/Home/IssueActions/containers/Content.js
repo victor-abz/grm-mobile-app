@@ -8,6 +8,7 @@ import { colors } from '../../../../utils/colors';
 import { logger } from '../../../../utils/logger';
 import { styles } from './Content.styles';
 import { useIssueActions } from '../../../../hooks/useIssueActions';
+import { useCitizenPrivacy } from '../../../../hooks/useCitizenPrivacy';
 import { ACTION_TYPES, DIALOG_TYPES, DIALOG_STATES } from '../../../../utils/issueActionTypes';
 import ActionButton from '../../../../components/ActionButton';
 import ActionDialog from '../../../../components/ActionDialog';
@@ -22,11 +23,15 @@ const theme = {
   },
 };
 
-const WHATSAPP_LINK = 'http://api.whatsapp.com/send?phone=223';
-const PHONE_CALL_LINK = 'tel://+223';
+// Contact numbers are stored in full international form ('+250788111111'), so
+// these prefixes must not carry a country code of their own. They used to end in
+// '223' - Mali - which produced 'tel://+223+250788111111' and dialled nothing.
+const WHATSAPP_LINK = 'http://api.whatsapp.com/send?phone=';
+const PHONE_CALL_LINK = 'tel:';
 
 const Content = ({ issue, navigation, statuses = [], userContext }) => {
   const { t } = useTranslation();
+  const { currentUserId, isIdentityMasked } = useCitizenPrivacy(userContext);
 
   // Debug logging for IssueActions
   logger.debug('IssueActions: Processing issue data', {
@@ -48,10 +53,6 @@ const Content = ({ issue, navigation, statuses = [], userContext }) => {
     hasPermissions: !!userContext?.permissions,
     hasAssignments: !!userContext?.assignments,
   });
-
-  // Get current user ID from context
-  const currentUserId =
-    userContext?.user?.id || userContext?.user?.name || userContext?.user?.email;
 
   // Create lookup helper function (memoized to prevent recreation)
   const createLookupMap = useMemo(
@@ -86,6 +87,10 @@ const Content = ({ issue, navigation, statuses = [], userContext }) => {
 
     const rawData = issueData._raw || issueData;
 
+    // `_raw` carries the snake_case columns, which is what the assignment and
+    // citizen_type checks read, so the gate is evaluated against it.
+    const identityMasked = isIdentityMasked(rawData);
+
     const enriched = {
       ...rawData,
 
@@ -103,16 +108,20 @@ const Content = ({ issue, navigation, statuses = [], userContext }) => {
       // Calculate days ago (memoized calculation)
       daysAgo: rawData.intake_date ? dayjs().diff(dayjs(rawData.intake_date), 'day') : 0,
 
-      // Contact information handling
-      contact_information: rawData.contact_information
-        ? {
-            contact: rawData.contact_information,
-            type: rawData.contact_info_type,
-          }
-        : null,
+      // Contact information handling. Withheld on a confidential issue from
+      // anyone who is not resolving it - the call and WhatsApp shortcuts below
+      // are built from this, so leaving it populated handed the citizen's real
+      // phone number to every officer in the region.
+      contact_information:
+        rawData.contact_information && !identityMasked
+          ? {
+              contact: rawData.contact_information,
+              type: rawData.contact_info_type,
+            }
+          : null,
 
       // Handle citizen data
-      citizen: rawData.citizen || t('anonymous'),
+      citizen: identityMasked ? t('confidential') : rawData.citizen || t('anonymous'),
       citizen_type: rawData.citizen_type,
 
       // Other fields
@@ -126,6 +135,7 @@ const Content = ({ issue, navigation, statuses = [], userContext }) => {
   }, [
     issue,
     statusMap,
+    isIdentityMasked,
     // Only depend on issue properties that actually matter for the calculation
     issue?._raw?.id,
     issue?._raw?.status,
@@ -229,7 +239,13 @@ const Content = ({ issue, navigation, statuses = [], userContext }) => {
                 enrichedIssue.contact_information &&
                 enrichedIssue.contact_information.contact !== '*'
               ) {
-                if (enrichedIssue.contact_information.type === 'phone') {
+                // Intake writes 'phone_number'; the check here was for 'phone',
+                // so a citizen who left a number never got a call button.
+                // 'phone' is still accepted for anything stored before the fix.
+                if (
+                  enrichedIssue.contact_information.type === 'phone_number' ||
+                  enrichedIssue.contact_information.type === 'phone'
+                ) {
                   return (
                     <IconButton
                       icon="phone"

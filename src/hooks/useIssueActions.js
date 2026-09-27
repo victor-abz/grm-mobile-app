@@ -11,6 +11,7 @@ import watermelonManager from '../database/watermelonManager';
 import { ACTION_TYPES, DIALOG_TYPES, DIALOG_STATES } from '../utils/issueActionTypes';
 import { getStatusForAction } from '../utils/issueStatusUtils';
 import { calculateButtonStates } from '../utils/issueButtonUtils';
+import { shouldMaskCitizenIdentity } from '../utils/issueDetailUtils';
 
 /**
  * Central hook for managing issue actions
@@ -75,14 +76,17 @@ export const useIssueActions = (enrichedIssue, statuses, currentUserId, navigati
     actionStates.lastActionTimestamp,
   ]);
 
+  // The confidentiality rule lives in one place, so this header cannot disagree
+  // with the detail screen or the lists. It used to re-implement the check here
+  // against `isIssueAssignedToMe` and label the result 'Anonymous', which made a
+  // withheld name look identical to a citizen who chose not to give one.
   const _citizenName = useMemo(() => {
     if (!enrichedIssue) return '';
 
-    if (enrichedIssue.citizen_type !== 'Confidential') {
-      return enrichedIssue.citizen;
-    }
-    return buttonStates.isIssueAssignedToMe ? enrichedIssue.citizen : t('anonymous');
-  }, [enrichedIssue?.citizen, enrichedIssue?.citizen_type, buttonStates.isIssueAssignedToMe]);
+    return shouldMaskCitizenIdentity(enrichedIssue, currentUserId)
+      ? t('confidential')
+      : enrichedIssue.citizen;
+  }, [enrichedIssue, currentUserId, t]);
 
   // ========== DIALOG MANAGEMENT ==========
   const showDialog = useCallback((dialogType, state = DIALOG_STATES.INITIAL) => {
