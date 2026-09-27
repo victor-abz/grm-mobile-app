@@ -702,7 +702,7 @@ const Content = ({ stepOneParams, categories = [], types = [], projectLinks = []
             mode="contained"
             onPress={showDatePicker}
           >
-            {date ? dayjs(date).format('DD-MMMM-YY') : t('step_2_select_date')}
+            {date ? dayjs(date).format('DD-MMMM-YYYY') : t('step_2_select_date')}
           </Button>
           <Button
             compact

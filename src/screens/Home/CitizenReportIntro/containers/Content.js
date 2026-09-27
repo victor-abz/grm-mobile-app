@@ -53,6 +53,7 @@ const Content = ({ projects = [] }) => {
         title: project.title || project.projectCode,
         projectCode: project.projectCode,
         description: project.description,
+        autoEscalationDays: project.autoEscalationDays,
       };
     }
     return null;
@@ -88,7 +89,11 @@ const Content = ({ projects = [] }) => {
               />
             </View>
           )}
-          <Text style={styles.stepNote}>{t('intro_text_6')}</Text>
+          <Text style={styles.stepNote}>
+            {selectedProject?.autoEscalationDays
+              ? t('intro_text_6', { days: selectedProject.autoEscalationDays })
+              : t('intro_text_6_no_project')}
+          </Text>
         </View>
 
         <View style={{ paddingHorizontal: 50 }}>

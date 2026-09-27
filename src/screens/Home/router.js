@@ -267,7 +267,7 @@ const DashboardStackScreen = () => {
       <HomeStack.Screen
         name="Statistics"
         component={Statistics}
-        options={() => customHeaderOptions(t('diagnostics'))}
+        options={() => customHeaderOptions(t('Statistics Dashboard'))}
       />
 
       {/* <HomeStack.Screen */}

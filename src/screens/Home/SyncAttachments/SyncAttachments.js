@@ -6,6 +6,7 @@ import { hasUnsyncedChanges } from '@nozbe/watermelondb/sync';
 import watermelonManager from '../../../database/watermelonManager';
 import { DataContext } from '../../../providers/DataProvider';
 import { logger } from '../../../utils/logger';
+import { getSyncErrorMessage } from '../../../utils/syncErrors';
 import CheckCircle from '../../../../assets/check-circle.svg';
 import SyncImage from '../../../../assets/sync-image.svg';
 import CustomGreenButton from '../../../components/CustomGreenButton/CustomGreenButton';
@@ -271,7 +272,7 @@ const SyncAttachments = ({ navigation }) => {
         pendingCount: syncStatus.pendingCount,
         errorMessage: syncError.message,
       });
-      setError(syncError.message || t('Sync failed'));
+      setError(getSyncErrorMessage(syncError, t));
     }
   };
 

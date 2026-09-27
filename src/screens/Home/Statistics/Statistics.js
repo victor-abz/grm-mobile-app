@@ -582,18 +582,6 @@ const Statistics = ({
       {/* Header */}
       <Text
         style={{
-          fontSize: 24,
-          fontWeight: 'bold',
-          color: colors.primary,
-          marginBottom: 8,
-          textAlign: 'center',
-        }}
-      >
-        {t('Statistics Dashboard')}
-      </Text>
-
-      <Text
-        style={{
           fontSize: 14,
           color: colors.secondary,
           marginBottom: 20,

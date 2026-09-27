@@ -249,9 +249,13 @@ const Content = ({ profileData, isOnline, error }) => {
           <>
             {profileData.assignments.map((assignment, index) => (
               <ProfileItem
-                key={assignment.region?.id || assignment.department?.id || `assignment-${index}`}
-                title={assignment.region?.name || t('region')}
-                description={assignment.department?.name || t('department')}
+                key={assignment.id || assignment.region?.id || `assignment-${index}`}
+                title={t('assigned_region')}
+                description={
+                  [assignment.region?.name, assignment.department?.name]
+                    .filter(Boolean)
+                    .join(' - ') || t('information_not_available')
+                }
               />
             ))}
           </>
