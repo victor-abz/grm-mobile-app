@@ -4,6 +4,7 @@ import watermelonManager from '../database/watermelonManager';
 import WatermelonSyncManager from './WatermelonSyncManager';
 import lookupDataManager from './LookupDataManager';
 import { logger } from '../utils/logger';
+import { appVersionHeaders } from '../utils/version';
 
 const withTimeout = (promise, ms, label = 'Operation') =>
   Promise.race([
@@ -103,7 +104,10 @@ const LookupAPI = {
    */
   async getCategories(call, projectId = null) {
     logger.info('DataManager: Fetching categories from Frappe', { projectId });
+    // The endpoint reads `project_id`; `project` is kept for older servers
+    // (Frappe drops keyword arguments a method does not accept).
     const response = await this.callAPI(call, 'egrm.api.lookup.categories', {
+      project_id: projectId,
       project: projectId,
     });
 
@@ -137,7 +141,10 @@ const LookupAPI = {
    * Fetch issue types - return raw Frappe data
    */
   async getTypes(call, projectId = null) {
-    const response = await this.callAPI(call, 'egrm.api.lookup.types', { project: projectId });
+    const response = await this.callAPI(call, 'egrm.api.lookup.types', {
+      project_id: projectId,
+      project: projectId,
+    });
 
     if (response.status === 'success') {
       // Return raw Frappe data directly - no transformation
@@ -275,11 +282,11 @@ const LookupAPI = {
   async storeLookupData(dataType, data) {
     try {
       console.log(
-        `ℹ️ [DataManager] ${dataType} data will be synced through WatermelonDB sync protocol`
+        `[DataManager] ${dataType} data will be synced through WatermelonDB sync protocol`
       );
-      console.log(`✅ Background synced ${data.length} ${dataType} records`);
+      console.log(`Background synced ${data.length} ${dataType} records`);
     } catch (error) {
-      console.error(`❌ Error storing ${dataType} data:`, error);
+      console.error(`Error storing ${dataType} data:`, error);
     }
   },
 
@@ -395,12 +402,12 @@ class DataManager {
         throw new Error('Username and password are required');
       }
 
-      console.log('🔧 [DATAMANAGER] Creating Frappe app instance for URL:', credentials.url);
+      console.log('[DATAMANAGER] Creating Frappe app instance for URL:', credentials.url);
 
       // Create Frappe app instance
-      const frappe = new FrappeApp(credentials.url);
+      const frappe = new FrappeApp(credentials.url, undefined, undefined, appVersionHeaders());
 
-      console.log('🔧 [DATAMANAGER] Authenticating with Frappe...');
+      console.log('[DATAMANAGER] Authenticating with Frappe...');
 
       const authResult = await withTimeout(
         frappe.auth().loginWithUsernamePassword({
@@ -411,7 +418,7 @@ class DataManager {
         'Frappe authentication'
       );
 
-      console.log('🔧 [DATAMANAGER] Authentication result:', {
+      console.log('[DATAMANAGER] Authentication result:', {
         success: !!authResult && !authResult.error,
         hasError: !!authResult?.error,
         errorMessage: authResult?.error,
@@ -424,32 +431,29 @@ class DataManager {
 
       // Store the call instance
       this.call = frappe.call();
-      console.log('✅ [DATAMANAGER] Frappe call instance created');
+      console.log('[DATAMANAGER] Frappe call instance created');
 
       // Test the connection with a simple API call
       try {
-        console.log('🔧 [DATAMANAGER] Testing API connection...');
+        console.log('[DATAMANAGER] Testing API connection...');
         const userResponse = await withTimeout(
           this.call.get('frappe.auth.get_logged_user'),
           CONNECT_TIMEOUT_MS,
           'API connection test'
         );
-        console.log(
-          '✅ [DATAMANAGER] API connection test successful. User:',
-          userResponse?.message
-        );
+        console.log('[DATAMANAGER] API connection test successful. User:', userResponse?.message);
       } catch (testError) {
         console.warn(
-          '⚠️ [DATAMANAGER] API connection test failed, but proceeding:',
+          '[DATAMANAGER] API connection test failed, but proceeding:',
           testError.message
         );
         // Don't throw here, as the auth might still work for other calls
       }
 
-      console.log('✅ [DATAMANAGER] Frappe connection initialized successfully');
+      console.log('[DATAMANAGER] Frappe connection initialized successfully');
       return true;
     } catch (error) {
-      console.error('❌ [DATAMANAGER] Error initializing Frappe connection:', error);
+      console.error('[DATAMANAGER] Error initializing Frappe connection:', error);
       this.call = null; // Reset call instance on failure
       throw error;
     }
@@ -461,30 +465,30 @@ class DataManager {
   async initializeUserContext() {
     try {
       if (!this.credentials) {
-        console.log('⚠️ No credentials available for user context initialization');
+        console.log('No credentials available for user context initialization');
         return;
       }
 
-      console.log('🔄 Initializing user context...');
+      console.log('Initializing user context...');
 
       if (this.isOnline && this.call) {
         try {
           const context = await LookupAPI.getUserContext(this.call);
           await this.setUserContext(context);
-          console.log('✅ User context initialized from server');
+          console.log('User context initialized from server');
           return;
         } catch (error) {
-          console.warn('⚠️ Failed to get user context from server:', error.message);
+          console.warn('Failed to get user context from server:', error.message);
         }
       }
 
       const localContext = await this.loadLocalUserContext();
       if (localContext) {
         this.userContext = localContext;
-        console.log('📱 User context loaded from local storage');
+        console.log('User context loaded from local storage');
       }
     } catch (error) {
-      console.error('❌ Error initializing user context:', error);
+      console.error('Error initializing user context:', error);
     }
   }
 
@@ -501,9 +505,9 @@ class DataManager {
 
       // Store user context in WatermelonDB
       await watermelonManager.storeUserContext(userId, context);
-      console.log('✅ User context stored successfully in WatermelonDB');
+      console.log('User context stored successfully in WatermelonDB');
     } catch (error) {
-      console.error('❌ Error storing user context:', error);
+      console.error('Error storing user context:', error);
       throw error;
     }
   }
@@ -517,13 +521,13 @@ class DataManager {
       const context = await watermelonManager.getUserContext(userId);
 
       if (context) {
-        console.log('📱 [DATAMANAGER] Local user context found for user:', userId);
+        console.log('[DATAMANAGER] Local user context found for user:', userId);
         return context;
       }
-      console.log('📱 [DATAMANAGER] No local user context found for user:', userId);
+      console.log('[DATAMANAGER] No local user context found for user:', userId);
       return null;
     } catch (error) {
-      console.error('❌ [DATAMANAGER] Error loading local user context:', error);
+      console.error('[DATAMANAGER] Error loading local user context:', error);
       return null;
     }
   }
@@ -574,10 +578,10 @@ class DataManager {
   getSyncStatus() {
     if (this.syncManager) {
       const status = this.syncManager.getSyncStatus();
-      console.log('📊 [DATAMANAGER] Current sync status:', status);
+      console.log('[DATAMANAGER] Current sync status:', status);
       return status;
     }
-    console.log('📊 [DATAMANAGER] No sync manager - returning offline status');
+    console.log('[DATAMANAGER] No sync manager - returning offline status');
     return { isActive: false, lastSync: null };
   }
 
@@ -586,12 +590,12 @@ class DataManager {
    */
   async getIssues(filters = {}) {
     try {
-      console.log('🔍 [DATAMANAGER] Getting issues with filters:', filters);
+      console.log('[DATAMANAGER] Getting issues with filters:', filters);
 
       // Always try WatermelonDB first for reactive data
-      console.log('🔍 [DATAMANAGER] Getting issues from WatermelonDB...');
+      console.log('[DATAMANAGER] Getting issues from WatermelonDB...');
       let localIssues = await watermelonManager.getIssues(filters);
-      console.log(`🔍 [DATAMANAGER] Found ${localIssues.length} issues in local database`);
+      console.log(`[DATAMANAGER] Found ${localIssues.length} issues in local database`);
 
       // Apply additional filtering based on user context if needed
       if (filters.userContextFilter !== false) {
@@ -600,36 +604,34 @@ class DataManager {
           const accessibleProjectIds = userContext.accessible_projects.map((p) => p.id || p.name);
           if (accessibleProjectIds.length > 0 && !filters.project) {
             console.log(
-              '🔍 [DATAMANAGER] Applying user context filtering for projects:',
+              '[DATAMANAGER] Applying user context filtering for projects:',
               accessibleProjectIds
             );
             localIssues = localIssues.filter((issue) =>
               accessibleProjectIds.includes(issue.project)
             );
-            console.log(
-              `🔍 [DATAMANAGER] After user context filtering: ${localIssues.length} issues`
-            );
+            console.log(`[DATAMANAGER] After user context filtering: ${localIssues.length} issues`);
           }
         }
       }
 
       // If we have local data and not forcing refresh, return it
       if (localIssues.length > 0 && !filters.forceRefresh) {
-        console.log(`📱 [DATAMANAGER] Returning ${localIssues.length} issues from local database`);
+        console.log(`[DATAMANAGER] Returning ${localIssues.length} issues from local database`);
         return localIssues;
       }
 
       // If no local data and we have sync capability, try sync
       if (localIssues.length === 0 && this.syncManager) {
-        console.log('🔄 [DATAMANAGER] No local issues found, triggering sync...');
+        console.log('[DATAMANAGER] No local issues found, triggering sync...');
 
         try {
           await this.syncManager.sync();
-          console.log('✅ [DATAMANAGER] Sync completed, retrying issues from local DB...');
+          console.log('[DATAMANAGER] Sync completed, retrying issues from local DB...');
 
           // Retry after sync
           localIssues = await watermelonManager.getIssues(filters);
-          console.log(`🔍 [DATAMANAGER] Found ${localIssues.length} issues after sync`);
+          console.log(`[DATAMANAGER] Found ${localIssues.length} issues after sync`);
 
           // Apply user context filtering again if needed
           if (filters.userContextFilter !== false) {
@@ -643,21 +645,21 @@ class DataManager {
                   accessibleProjectIds.includes(issue.project)
                 );
                 console.log(
-                  `🔍 [DATAMANAGER] After user context filtering (post-sync): ${localIssues.length} issues`
+                  `[DATAMANAGER] After user context filtering (post-sync): ${localIssues.length} issues`
                 );
               }
             }
           }
         } catch (syncError) {
-          console.error('❌ [DATAMANAGER] Sync failed while getting issues:', syncError);
+          console.error('[DATAMANAGER] Sync failed while getting issues:', syncError);
           // Continue with empty data
         }
       }
 
-      console.log(`📊 [DATAMANAGER] Returning ${localIssues.length} issues`);
+      console.log(`[DATAMANAGER] Returning ${localIssues.length} issues`);
       return localIssues;
     } catch (error) {
-      console.error('❌ [DATAMANAGER] Error getting issues:', error);
+      console.error('[DATAMANAGER] Error getting issues:', error);
       return [];
     }
   }
@@ -667,18 +669,18 @@ class DataManager {
    */
   static async getIssue(issueId) {
     try {
-      console.log(`🔍 [DATAMANAGER] Getting issue: ${issueId}`);
+      console.log(`[DATAMANAGER] Getting issue: ${issueId}`);
       const issue = await watermelonManager.getIssue(issueId);
 
       if (issue) {
-        console.log(`✅ [DATAMANAGER] Found issue: ${issueId}`);
+        console.log(`[DATAMANAGER] Found issue: ${issueId}`);
       } else {
-        console.log(`⚠️ [DATAMANAGER] Issue not found: ${issueId}`);
+        console.log(`[DATAMANAGER] Issue not found: ${issueId}`);
       }
 
       return issue;
     } catch (error) {
-      console.error(`❌ [DATAMANAGER] Error getting issue ${issueId}:`, error);
+      console.error(`[DATAMANAGER] Error getting issue ${issueId}:`, error);
       return null;
     }
   }
@@ -688,11 +690,11 @@ class DataManager {
    */
   async getStatistics(filters = {}) {
     try {
-      console.log('📊 [DATAMANAGER] Getting statistics with filters:', filters);
+      console.log('[DATAMANAGER] Getting statistics with filters:', filters);
 
       // Get all issues first
       const issues = await this.getIssues(filters);
-      console.log(`📊 [DATAMANAGER] Processing statistics for ${issues.length} issues`);
+      console.log(`[DATAMANAGER] Processing statistics for ${issues.length} issues`);
 
       // Calculate basic statistics
       const stats = {
@@ -737,10 +739,10 @@ class DataManager {
         stats.by_region[region] = (stats.by_region[region] || 0) + 1;
       });
 
-      console.log('📊 [DATAMANAGER] Statistics calculated:', JSON.stringify(stats, null, 2));
+      console.log('[DATAMANAGER] Statistics calculated:', JSON.stringify(stats, null, 2));
       return stats;
     } catch (error) {
-      console.error('❌ [DATAMANAGER] Error getting statistics:', error);
+      console.error('[DATAMANAGER] Error getting statistics:', error);
       return {
         total_issues: 0,
         by_status: {},
@@ -782,11 +784,11 @@ class DataManager {
         return;
       }
 
-      console.log('🔄 Performing background sync...');
+      console.log('Performing background sync...');
       await this.syncManager.sync();
-      console.log('✅ Background sync completed');
+      console.log('Background sync completed');
     } catch (error) {
-      console.warn('⚠️ Background sync failed:', error.message);
+      console.warn('Background sync failed:', error.message);
     }
   }
 
@@ -833,10 +835,10 @@ class DataManager {
    */
   static async getAdministrativeRegions(filters = {}) {
     try {
-      console.log('🔍 [DATAMANAGER] Getting administrative regions with filters:', filters);
+      console.log('[DATAMANAGER] Getting administrative regions with filters:', filters);
       return await lookupDataManager.getAdministrativeRegions();
     } catch (error) {
-      console.error('❌ [DATAMANAGER] Error getting administrative regions:', error);
+      console.error('[DATAMANAGER] Error getting administrative regions:', error);
       return [];
     }
   }
@@ -846,10 +848,10 @@ class DataManager {
    */
   static async getIssueCategories(projectId = null) {
     try {
-      console.log('🔍 [DATAMANAGER] Getting issue categories for project:', projectId);
+      console.log('[DATAMANAGER] Getting issue categories for project:', projectId);
       return await lookupDataManager.getIssueCategories();
     } catch (error) {
-      console.error('❌ [DATAMANAGER] Error getting issue categories:', error);
+      console.error('[DATAMANAGER] Error getting issue categories:', error);
       return [];
     }
   }
@@ -859,10 +861,10 @@ class DataManager {
    */
   static async getIssueTypes(projectId = null) {
     try {
-      console.log('🔍 [DATAMANAGER] Getting issue types for project:', projectId);
+      console.log('[DATAMANAGER] Getting issue types for project:', projectId);
       return await lookupDataManager.getIssueTypes();
     } catch (error) {
-      console.error('❌ [DATAMANAGER] Error getting issue types:', error);
+      console.error('[DATAMANAGER] Error getting issue types:', error);
       return [];
     }
   }
@@ -872,10 +874,10 @@ class DataManager {
    */
   static async getIssueStatuses() {
     try {
-      console.log('🔍 [DATAMANAGER] Getting issue statuses');
+      console.log('[DATAMANAGER] Getting issue statuses');
       return await lookupDataManager.getIssueStatuses();
     } catch (error) {
-      console.error('❌ [DATAMANAGER] Error getting issue statuses:', error);
+      console.error('[DATAMANAGER] Error getting issue statuses:', error);
       return [];
     }
   }
@@ -885,10 +887,10 @@ class DataManager {
    */
   static async getAgeGroups() {
     try {
-      console.log('🔍 [DATAMANAGER] Getting age groups');
+      console.log('[DATAMANAGER] Getting age groups');
       return await lookupDataManager.getIssueAgeGroups();
     } catch (error) {
-      console.error('❌ [DATAMANAGER] Error getting age groups:', error);
+      console.error('[DATAMANAGER] Error getting age groups:', error);
       return [];
     }
   }
@@ -898,10 +900,10 @@ class DataManager {
    */
   static async getCitizenGroups() {
     try {
-      console.log('🔍 [DATAMANAGER] Getting citizen groups');
+      console.log('[DATAMANAGER] Getting citizen groups');
       return await lookupDataManager.getIssueCitizenGroups();
     } catch (error) {
-      console.error('❌ [DATAMANAGER] Error getting citizen groups:', error);
+      console.error('[DATAMANAGER] Error getting citizen groups:', error);
       return [];
     }
   }
@@ -911,10 +913,10 @@ class DataManager {
    */
   static async getDepartments() {
     try {
-      console.log('🔍 [DATAMANAGER] Getting departments');
+      console.log('[DATAMANAGER] Getting departments');
       return await lookupDataManager.getIssueDepartments();
     } catch (error) {
-      console.error('❌ [DATAMANAGER] Error getting departments:', error);
+      console.error('[DATAMANAGER] Error getting departments:', error);
       return [];
     }
   }
@@ -924,10 +926,10 @@ class DataManager {
    */
   static async getProjects() {
     try {
-      console.log('🔍 [DATAMANAGER] Getting projects');
+      console.log('[DATAMANAGER] Getting projects');
       return await lookupDataManager.getProjects();
     } catch (error) {
-      console.error('❌ [DATAMANAGER] Error getting projects:', error);
+      console.error('[DATAMANAGER] Error getting projects:', error);
       return [];
     }
   }
@@ -937,12 +939,12 @@ class DataManager {
    */
   static async getIssueAttachments(issueId) {
     try {
-      console.log(`🔍 [DATAMANAGER] Getting issue attachments for: ${issueId}`);
+      console.log(`[DATAMANAGER] Getting issue attachments for: ${issueId}`);
       // TODO: Implement attachments in WatermelonDB sync
-      console.warn('⚠️ [DATAMANAGER] Issue attachments not yet implemented in sync');
+      console.warn('[DATAMANAGER] Issue attachments not yet implemented in sync');
       return [];
     } catch (error) {
-      console.error('❌ [DATAMANAGER] Error getting issue attachments:', error);
+      console.error('[DATAMANAGER] Error getting issue attachments:', error);
       return [];
     }
   }
@@ -952,10 +954,10 @@ class DataManager {
    */
   async getUserAssignedIssues(userId) {
     try {
-      console.log(`🔍 [DATAMANAGER] Getting user assigned issues for: ${userId}`);
+      console.log(`[DATAMANAGER] Getting user assigned issues for: ${userId}`);
       return await this.getIssues({ assignee: userId });
     } catch (error) {
-      console.error('❌ [DATAMANAGER] Error getting user assigned issues:', error);
+      console.error('[DATAMANAGER] Error getting user assigned issues:', error);
       return [];
     }
   }
@@ -965,10 +967,10 @@ class DataManager {
    */
   async getUserReportedIssues(userId) {
     try {
-      console.log(`🔍 [DATAMANAGER] Getting user reported issues for: ${userId}`);
+      console.log(`[DATAMANAGER] Getting user reported issues for: ${userId}`);
       return await this.getIssues({ reporter: userId });
     } catch (error) {
-      console.error('❌ [DATAMANAGER] Error getting user reported issues:', error);
+      console.error('[DATAMANAGER] Error getting user reported issues:', error);
       return [];
     }
   }
@@ -978,12 +980,12 @@ class DataManager {
    */
   async getIssuesByStatus(statusId, userId = null) {
     try {
-      console.log(`🔍 [DATAMANAGER] Getting issues by status: ${statusId}, user: ${userId}`);
+      console.log(`[DATAMANAGER] Getting issues by status: ${statusId}, user: ${userId}`);
       const filters = { status: statusId };
 
       if (userId) {
         console.warn(
-          '⚠️ [DATAMANAGER] User filtering in getIssuesByStatus - implementing as separate calls'
+          '[DATAMANAGER] User filtering in getIssuesByStatus - implementing as separate calls'
         );
         // Get all issues with status and filter manually for now
         const allIssues = await this.getIssues(filters);
@@ -992,7 +994,7 @@ class DataManager {
 
       return await this.getIssues(filters);
     } catch (error) {
-      console.error('❌ [DATAMANAGER] Error getting issues by status:', error);
+      console.error('[DATAMANAGER] Error getting issues by status:', error);
       return [];
     }
   }
@@ -1080,7 +1082,7 @@ class DataManager {
    */
   static async updateIssue(issueId, updateData) {
     try {
-      console.log('🔧 [DATAMANAGER] Updating issue:', issueId, 'with data:', updateData);
+      console.log('[DATAMANAGER] Updating issue:', issueId, 'with data:', updateData);
 
       // Ensure field names are correct (remove any legacy _id suffixes if they exist)
       const mappedData = {
@@ -1113,15 +1115,15 @@ class DataManager {
       delete mappedData.administrative_region_id;
       delete mappedData.amended_from_id;
 
-      console.log('🔧 [DATAMANAGER] Mapped update data:', mappedData);
+      console.log('[DATAMANAGER] Mapped update data:', mappedData);
 
       // Update issue locally (will be synced via WatermelonDB sync)
       const updatedIssue = await watermelonManager.updateIssue(issueId, mappedData);
-      console.log('✅ [DATAMANAGER] Issue updated locally:', updatedIssue?.id);
+      console.log('[DATAMANAGER] Issue updated locally:', updatedIssue?.id);
 
       return updatedIssue;
     } catch (error) {
-      console.error('❌ [DATAMANAGER] Error updating issue:', error);
+      console.error('[DATAMANAGER] Error updating issue:', error);
       throw error;
     }
   }
@@ -1131,7 +1133,7 @@ class DataManager {
    */
   async uploadAttachment(issueId, attachmentData) {
     try {
-      console.log(`🔧 [DATAMANAGER] Uploading attachment for issue: ${issueId}`);
+      console.log(`[DATAMANAGER] Uploading attachment for issue: ${issueId}`);
 
       if (!this.call) {
         throw new Error('No API connection available for attachment upload');
@@ -1145,12 +1147,12 @@ class DataManager {
       const apiResponse = extractApiResponse(response);
 
       if (apiResponse.status === 'success') {
-        console.log('✅ [DATAMANAGER] Attachment uploaded successfully');
+        console.log('[DATAMANAGER] Attachment uploaded successfully');
         return apiResponse.data;
       }
       throw new Error(apiResponse.message || 'Failed to upload attachment');
     } catch (error) {
-      console.error('❌ [DATAMANAGER] Error uploading attachment:', error);
+      console.error('[DATAMANAGER] Error uploading attachment:', error);
       throw error;
     }
   }
@@ -1160,7 +1162,7 @@ class DataManager {
    */
   async getLocalIssues(userId) {
     try {
-      console.log(`🔍 [DATAMANAGER] Getting local issues for user: ${userId}`);
+      console.log(`[DATAMANAGER] Getting local issues for user: ${userId}`);
 
       const filters = {};
       const userContext = this.getUserContext();
@@ -1170,7 +1172,7 @@ class DataManager {
         if (projectIds.length > 0) {
           const [firstProject] = projectIds;
           filters.project = firstProject; // Use first accessible project for now
-          console.log('🔍 [DATAMANAGER] Filtering by user accessible project:', filters.project);
+          console.log('[DATAMANAGER] Filtering by user accessible project:', filters.project);
         }
       }
 
@@ -1181,10 +1183,10 @@ class DataManager {
         (issue) => issue.assignee === userId || issue.reporter === userId
       );
 
-      console.log(`📊 [DATAMANAGER] Found ${userIssues.length} local issues for user ${userId}`);
+      console.log(`[DATAMANAGER] Found ${userIssues.length} local issues for user ${userId}`);
       return userIssues;
     } catch (error) {
-      console.error('❌ [DATAMANAGER] Error getting local issues:', error);
+      console.error('[DATAMANAGER] Error getting local issues:', error);
       return [];
     }
   }

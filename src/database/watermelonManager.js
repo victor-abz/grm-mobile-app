@@ -375,7 +375,7 @@ class WatermelonManager {
 
       return updatedIssue._raw;
     } catch (error) {
-      console.error('❌ [WM] Error updating issue:', error);
+      console.error('[WM] Error updating issue:', error);
       throw error;
     }
   }
@@ -522,19 +522,19 @@ class WatermelonManager {
       // Enhanced filtering with detailed logging
       const validProjects = projects.filter((project, index) => {
         if (!project) {
-          console.warn(`🔍 [PROJECTS] Record ${index} is null`);
+          console.warn(`[PROJECTS] Record ${index} is null`);
           return false;
         }
 
         if (!project._raw) {
-          console.warn(`🔍 [PROJECTS] Record ${index} has no _raw data:`, project);
+          console.warn(`[PROJECTS] Record ${index} has no _raw data:`, project);
           return false;
         }
 
         // Additional validation for critical fields
         const rawData = project._raw;
         if (!rawData.id && !rawData.name && !rawData.project_code) {
-          console.warn(`🔍 [PROJECTS] Record ${index} has no valid identifier:`, rawData);
+          console.warn(`[PROJECTS] Record ${index} has no valid identifier:`, rawData);
           return false;
         }
 
@@ -555,7 +555,7 @@ class WatermelonManager {
               name: project._raw.id || project._raw.name,
             };
           } catch (error) {
-            console.error(`🔍 [PROJECTS] Error processing record ${index}:`, error);
+            console.error(`[PROJECTS] Error processing record ${index}:`, error);
             return null;
           }
         })
@@ -809,14 +809,20 @@ class WatermelonManager {
    * `regionIds` comes from `utils/regionScope.getAccessibleRegionIds`. An empty
    * list means the user has no assignments, which must read as zero issues —
    * never as "every issue".
+   *
+   * `extraConditions` are further WatermelonDB conditions every count must
+   * meet (e.g. the restricted-category rule from utils/categoryRules).
    */
-  async getIssueCountsByRegionScope(regionIds = []) {
+  async getIssueCountsByRegionScope(regionIds = [], extraConditions = []) {
     try {
       const db = this.getDatabase();
       const issuesCollection = db.get('grm_issues');
       const statusesCollection = db.get('grm_issue_statuses');
 
-      const inScope = Q.where('administrative_region', Q.oneOf(regionIds));
+      const inScope = Q.and(
+        Q.where('administrative_region', Q.oneOf(regionIds)),
+        ...(Array.isArray(extraConditions) ? extraConditions : [])
+      );
 
       // The workflow has several closing statuses ("Resolved", "Closed"), so
       // collect all of them — matching only the first one leaves issues in the
@@ -919,7 +925,7 @@ class WatermelonManager {
 
       return true;
     } catch (error) {
-      console.error('❌ Error storing user context:', error);
+      console.error('Error storing user context:', error);
       throw error;
     }
   }
@@ -938,7 +944,7 @@ class WatermelonManager {
         last_updated: userContext.lastUpdated,
       };
     } catch (error) {
-      console.warn('⚠️ User context not found or error loading:', error.message);
+      console.warn('User context not found or error loading:', error.message);
       return null;
     }
   }
@@ -954,7 +960,7 @@ class WatermelonManager {
       logger.info('WatermelonDB: User context cleared successfully', { userId });
       return true;
     } catch (error) {
-      console.warn('⚠️ Error clearing user context (may not exist):', error.message);
+      console.warn('Error clearing user context (may not exist):', error.message);
       return false;
     }
   }

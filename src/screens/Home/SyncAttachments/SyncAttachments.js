@@ -6,7 +6,13 @@ import { hasUnsyncedChanges } from '@nozbe/watermelondb/sync';
 import watermelonManager from '../../../database/watermelonManager';
 import { DataContext } from '../../../providers/DataProvider';
 import { logger } from '../../../utils/logger';
-import { getSyncErrorMessage } from '../../../utils/syncErrors';
+import {
+  describePushReasons,
+  getAppDownloadUrl,
+  getSyncErrorMessage,
+  isAppUpdateRequired,
+} from '../../../utils/syncErrors';
+import { promptAppUpdateRequired } from '../../../utils/version';
 import CheckCircle from '../../../../assets/check-circle.svg';
 import SyncImage from '../../../../assets/sync-image.svg';
 import CustomGreenButton from '../../../components/CustomGreenButton/CustomGreenButton';
@@ -122,6 +128,13 @@ const styles = StyleSheet.create({
     marginBottom: 20,
     lineHeight: 20,
   },
+  pushReport: {
+    fontSize: 14,
+    color: '#8a4b00',
+    textAlign: 'center',
+    marginBottom: 12,
+    lineHeight: 20,
+  },
   closeButton: {
     minWidth: 120,
   },
@@ -232,6 +245,7 @@ const SyncAttachments = ({ navigation }) => {
 
   const [showSuccessModal, setShowSuccessModal] = useState(false);
   const [error, setError] = useState(null);
+  const [pushReport, setPushReport] = useState(null);
 
   const syncStatus = useSyncStatus(dataManager);
 
@@ -262,9 +276,14 @@ const SyncAttachments = ({ navigation }) => {
 
     try {
       await dataManager.performSync({ full });
+      const report = dataManager.syncManager.getPushReport?.() || null;
       logger.info('SyncAttachments: Sync completed successfully', {
         pendingCount: syncStatus.pendingCount,
+        rejectedCount: report?.rejectedCount,
+        discardedCount: report?.discardedCount,
+        revertedCount: report?.revertedCount,
       });
+      setPushReport(report);
       setShowSuccessModal(true);
       syncStatus.refreshPendingChanges();
     } catch (syncError) {
@@ -273,6 +292,9 @@ const SyncAttachments = ({ navigation }) => {
         errorMessage: syncError.message,
       });
       setError(getSyncErrorMessage(syncError, t));
+      if (isAppUpdateRequired(syncError)) {
+        promptAppUpdateRequired(t, getAppDownloadUrl());
+      }
     }
   };
 
@@ -351,6 +373,28 @@ const SyncAttachments = ({ navigation }) => {
             <Text style={styles.successMessage}>
               {t('Your data has been synchronized successfully')}
             </Text>
+            {pushReport?.discardedCount > 0 && (
+              <Text style={styles.pushReport}>
+                {t('sync_report_discarded', { count: pushReport.discardedCount })}
+              </Text>
+            )}
+            {pushReport?.rejectedCount > 0 && (
+              <Text style={styles.pushReport}>
+                {t('sync_report_rejected', { count: pushReport.rejectedCount })}
+              </Text>
+            )}
+            {pushReport?.revertedCount > 0 && (
+              <Text style={styles.pushReport}>
+                {t('sync_report_reverted', { count: pushReport.revertedCount })}
+              </Text>
+            )}
+            {pushReport?.reasons?.length > 0 && (
+              <Text style={styles.pushReport}>
+                {`${t('sync_report_reasons')} ${describePushReasons(pushReport.reasons, t)
+                  .slice(0, 3)
+                  .join(' ')}`}
+              </Text>
+            )}
             <CustomGreenButton
               title={t('Close')}
               onPress={handleCloseSuccess}

@@ -164,7 +164,7 @@ class UserRegionService {
     try {
       // Step 1: Check if we have recent cached data
       if (this.regionHierarchy.length > 0 && this.isDataFresh()) {
-        console.log('📱 [USER_REGIONS] Using fresh cached regions');
+        console.log('[USER_REGIONS] Using fresh cached regions');
         return this.regionHierarchy;
       }
 
@@ -346,7 +346,7 @@ class UserRegionService {
    * Clear cache to force refresh
    */
   async clearCache() {
-    console.log('🧹 [USER_REGIONS] Clearing region cache...');
+    console.log('[USER_REGIONS] Clearing region cache...');
 
     try {
       await Promise.all([
@@ -361,9 +361,9 @@ class UserRegionService {
       this.regionHierarchy = [];
       this.currentLocation = null;
 
-      console.log('✅ [USER_REGIONS] Cache cleared successfully');
+      console.log('[USER_REGIONS] Cache cleared successfully');
     } catch (error) {
-      console.error('❌ [USER_REGIONS] Error clearing cache:', error);
+      console.error('[USER_REGIONS] Error clearing cache:', error);
     }
   }
 
@@ -371,7 +371,7 @@ class UserRegionService {
    * Force refresh regions
    */
   async refreshRegions() {
-    console.log('🔄 [USER_REGIONS] Force refreshing regions...');
+    console.log('[USER_REGIONS] Force refreshing regions...');
 
     try {
       await this.clearCache();
@@ -382,7 +382,7 @@ class UserRegionService {
         regionsCount: this.userRegions.length,
       };
     } catch (error) {
-      console.error('❌ [USER_REGIONS] Error refreshing regions:', error);
+      console.error('[USER_REGIONS] Error refreshing regions:', error);
       return {
         success: false,
         error: error.message,
@@ -399,7 +399,7 @@ class UserRegionService {
    */
   getAccessibleRegions() {
     console.log(
-      `📱 [USER_REGIONS] Getting accessible regions: ${this.regionHierarchy?.length || 0} available`
+      `[USER_REGIONS] Getting accessible regions: ${this.regionHierarchy?.length || 0} available`
     );
     return this.regionHierarchy || [];
   }
@@ -408,7 +408,7 @@ class UserRegionService {
    * Get assigned regions (flattened list of all regions with assignments)
    */
   getAssignedRegions() {
-    console.log('📱 [USER_REGIONS] Getting assigned regions...');
+    console.log('[USER_REGIONS] Getting assigned regions...');
     return this.userRegions || [];
   }
 
@@ -561,7 +561,7 @@ class UserRegionService {
     try {
       await AsyncStorage.setItem(STORAGE_KEYS.USER_LOCATION, JSON.stringify(location));
     } catch (error) {
-      console.error('❌ [USER_REGIONS] Error caching location:', error);
+      console.error('[USER_REGIONS] Error caching location:', error);
     }
   }
 
@@ -573,7 +573,7 @@ class UserRegionService {
       const cachedLocation = await AsyncStorage.getItem(STORAGE_KEYS.USER_LOCATION);
       return cachedLocation ? JSON.parse(cachedLocation) : null;
     } catch (error) {
-      console.error('❌ [USER_REGIONS] Error getting cached location:', error);
+      console.error('[USER_REGIONS] Error getting cached location:', error);
       return null;
     }
   }

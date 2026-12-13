@@ -1,215 +1,178 @@
-import React, { useState, useContext } from 'react';
-import { Controller, useForm } from 'react-hook-form';
+/**
+ * The one screen a signed-out user sees: pick a language, sign in, or follow
+ * a link to activate a new account or reset a forgotten password.
+ *
+ * Route params (all optional, set by the other auth screens):
+ *   notice     - translation key of a success message to show on top
+ *   identifier - email to prefill (after activation or a reset request)
+ */
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  Keyboard,
-  KeyboardAvoidingView,
-  ScrollView,
-  Text,
-  TouchableWithoutFeedback,
-  View,
-} from 'react-native';
-import { ActivityIndicator, Button, TextInput } from 'react-native-paper';
+import { Image, Text, View } from 'react-native';
+import { Button } from 'react-native-paper';
 import { AuthContext } from '../../../providers/AuthProvider';
-import { authTheme, authInputColors, authButtonColors } from '../../../utils/authTheme';
-import MESSAGES from '../../../utils/formErrorMessages';
+import { validateSignIn } from '../../../utils/accountValidation';
 import { logger } from '../../../utils/logger';
 import { getVersionDisplay } from '../../../utils/version';
-import styles from './Login.style';
+import {
+  AUTH_MESSAGE_PARAMS,
+  AuthBanner,
+  AuthLayout,
+  AuthLink,
+  AuthTextField,
+  LanguageSwitch,
+  PasswordToggle,
+} from '../components/AuthComponents';
+import styles from '../components/authStyles';
 
-const Login = () => {
+const logoSource = require('../../../../assets/egrm-logo.png');
+
+const Login = ({ navigation, route }) => {
   const { t } = useTranslation();
   const { login } = useContext(AuthContext);
+  const passwordRef = useRef(null);
+
+  const [identifier, setIdentifier] = useState(route?.params?.identifier || '');
+  const [password, setPassword] = useState('');
+  const [passwordHidden, setPasswordHidden] = useState(true);
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [formError, setFormError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [isPasswordSecure, setIsPasswordSecure] = useState(true);
-  const [error, setError] = useState('');
 
-  const onLoginPress = async (data) => {
+  const notice = route?.params?.notice;
+
+  useEffect(() => {
+    if (route?.params?.identifier) setIdentifier(route.params.identifier);
+  }, [route?.params?.identifier]);
+
+  const onSubmit = async () => {
+    const errors = validateSignIn({ identifier, password });
+    setFieldErrors(errors);
+    setFormError('');
+    if (Object.keys(errors).length) return;
+
     setLoading(true);
-    setError('');
-
-    logger.userAction('login_attempt', 'Login', {
-      username: data.login,
-      hasPassword: !!data.password,
-    });
-
+    logger.userAction('login_attempt', 'Login', { hasPassword: !!password });
     try {
-      const success = await login(data.login, data.password);
+      const success = await login(identifier.trim(), password);
       if (!success) {
-        logger.warn('Login: Authentication failed', {
-          username: data.login,
-          reason: 'invalid_credentials',
-        });
-        setError(t('invalid_credentials'));
-      } else {
-        logger.info('Login: User authenticated successfully', {
-          username: data.login,
-        });
+        logger.warn('Login: Authentication failed', { reason: 'invalid_credentials' });
+        setFormError('auth_error_invalid_credentials');
       }
     } catch (err) {
-      logger.error('Login: Authentication error', err, {
-        username: data.login,
-      });
-      setError(t('login_error'));
+      logger.error('Login: no answer from the server', err);
+      setFormError('auth_error_network');
     } finally {
       setLoading(false);
     }
   };
 
-  const {
-    control,
-    handleSubmit,
-    formState: { errors },
-  } = useForm({
-    criteriaMode: 'all',
-  });
-
   return (
-    <ScrollView
-      style={{
-        backgroundColor: 'white',
-        flex: 1,
-        paddingBottom: 30,
-        paddingHorizontal: 30,
-      }}
-      contentContainerStyle={{ flexGrow: 1 }}
-    >
-      <KeyboardAvoidingView style={styles.containerView} behavior="position">
-        <View style={{ alignItems: 'center', justifyContent: 'center' }}>
-          {/* <MapBg */}
-          {/*  width={220} */}
-          {/*  height={190} */}
-          {/*  style={{ */}
-          {/*    marginTop: -50, */}
-          {/*  }} */}
-          {/* /> */}
-        </View>
+    <AuthLayout testID="login-screen" withHeader={false}>
+      <LanguageSwitch />
+      <Image
+        source={logoSource}
+        style={{ width: 88, height: 88, alignSelf: 'center', marginTop: 16, resizeMode: 'contain' }}
+        accessibilityIgnoresInvertColors
+        accessible={false}
+      />
 
-        <View style={{ marginBottom: 50, marginTop: 70, alignItems: 'center' }}>
-          {/* <EADLLogo height={90} width={180} /> */}
-          <Text
-            style={{
-              marginBottom: 15,
-              fontFamily: 'Poppins_400Regular',
-              fontSize: 19,
-              fontWeight: 'bold',
-              fontStyle: 'normal',
-              lineHeight: 23,
-              letterSpacing: 0,
-              textAlign: 'center',
-              color: '#707070',
-            }}
-          >
-            {t('welcome_login')}
-          </Text>
-        </View>
-        <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
-          <View style={styles.loginScreenContainer}>
-            <KeyboardAvoidingView style={styles.containerView} behavior="padding">
-              <View style={styles.formContainer}>
-                <View style={{ borderRadius: 10, marginBottom: 16 }}>
-                  <Controller
-                    control={control}
-                    name="login"
-                    defaultValue=""
-                    rules={{
-                      required: {
-                        value: true,
-                        message: MESSAGES.required,
-                      },
-                    }}
-                    render={({ field }) => (
-                      <TextInput
-                        theme={authTheme}
-                        autoCapitalize="none"
-                        label={t('login_identifier')}
-                        mode="outlined"
-                        textColor={authInputColors.textColor}
-                        placeholderTextColor={authInputColors.placeholderColor}
-                        style={styles.loginFormTextInput}
-                        left={<TextInput.Icon icon="account" color={authInputColors.iconColor} />}
-                        onBlur={field.onBlur}
-                        onChangeText={field.onChange}
-                        value={field.value}
-                        placeholder={t('login_identifier_placeholder')}
-                      />
-                    )}
-                  />
-                  {errors.login && <Text style={styles.errorText}>{errors.login.message}</Text>}
-                  <Controller
-                    control={control}
-                    name="password"
-                    defaultValue=""
-                    rules={{
-                      required: {
-                        value: true,
-                        message: MESSAGES.required,
-                      },
-                      maxLength: {
-                        value: 40,
-                        message: MESSAGES.maxLength,
-                      },
-                    }}
-                    render={({ field }) => (
-                      <TextInput
-                        theme={authTheme}
-                        mode="outlined"
-                        label={t('password')}
-                        textColor={authInputColors.textColor}
-                        placeholderTextColor={authInputColors.placeholderColor}
-                        style={styles.loginFormTextInput}
-                        left={
-                          <TextInput.Icon
-                            icon={isPasswordSecure ? 'eye-off-outline' : 'eye-outline'}
-                            onPress={() => setIsPasswordSecure(!isPasswordSecure)}
-                            color={authInputColors.iconColor}
-                          />
-                        }
-                        value={field.value}
-                        onBlur={field.onBlur}
-                        onChangeText={field.onChange}
-                        secureTextEntry={isPasswordSecure}
-                      />
-                    )}
-                  />
-                  {errors.password && (
-                    <Text style={styles.errorText}>{errors.password.message}</Text>
-                  )}
-                  {error ? <Text style={styles.errorText}>{error}</Text> : null}
-                </View>
-              </View>
-            </KeyboardAvoidingView>
-            {loading ? (
-              <ActivityIndicator size="large" color="#24c38b" />
-            ) : (
-              <Button
-                style={[
-                  styles.loginButton,
-                  {
-                    backgroundColor: authButtonColors.backgroundColor,
-                  },
-                ]}
-                onPress={handleSubmit(onLoginPress)}
-                textColor={authButtonColors.textColor}
-              >
-                {t('login')}
-              </Button>
-            )}
-          </View>
-        </TouchableWithoutFeedback>
-      </KeyboardAvoidingView>
-      <Text
-        style={{
-          textAlign: 'center',
-          color: '#aaa',
-          fontSize: 12,
-          paddingBottom: 20,
-          fontFamily: 'Poppins_400Regular',
-        }}
-      >
-        {getVersionDisplay()}
+      <Text style={styles.title} accessibilityRole="header">
+        {t('auth_sign_in_title')}
       </Text>
-    </ScrollView>
+      <Text style={styles.subtitle}>{t('auth_sign_in_subtitle')}</Text>
+
+      {notice && !formError ? (
+        <AuthBanner kind="success" message={t(notice)} testID="login-notice" />
+      ) : null}
+      <AuthBanner
+        kind="error"
+        message={formError ? t(formError, AUTH_MESSAGE_PARAMS) : ''}
+        testID="login-error"
+      />
+
+      <AuthTextField
+        label={t('auth_identifier_label')}
+        placeholder={t('auth_identifier_placeholder')}
+        icon="account"
+        value={identifier}
+        onChangeText={setIdentifier}
+        error={fieldErrors.identifier}
+        autoCapitalize="none"
+        autoCorrect={false}
+        autoComplete="username"
+        textContentType="username"
+        keyboardType="email-address"
+        returnKeyType="next"
+        blurOnSubmit={false}
+        onSubmitEditing={() => passwordRef.current?.focus()}
+        testID="login-identifier"
+      />
+      <AuthTextField
+        ref={passwordRef}
+        label={t('password')}
+        icon="lock-outline"
+        value={password}
+        onChangeText={setPassword}
+        error={fieldErrors.password}
+        secureTextEntry={passwordHidden}
+        autoCapitalize="none"
+        autoCorrect={false}
+        autoComplete="password"
+        textContentType="password"
+        returnKeyType="go"
+        onSubmitEditing={onSubmit}
+        right={
+          <PasswordToggle
+            hidden={passwordHidden}
+            onToggle={() => setPasswordHidden(!passwordHidden)}
+          />
+        }
+        testID="login-password"
+      />
+
+      <View style={{ alignItems: 'flex-end' }}>
+        <AuthLink
+          label={t('auth_forgot_password_link')}
+          onPress={() =>
+            navigation.navigate('ForgotPassword', {
+              email: identifier.includes('@') ? identifier.trim() : '',
+            })
+          }
+          testID="login-forgot-link"
+        />
+      </View>
+
+      <Button
+        mode="contained"
+        onPress={onSubmit}
+        loading={loading}
+        disabled={loading}
+        style={styles.primaryButton}
+        contentStyle={styles.primaryButtonContent}
+        labelStyle={styles.primaryButtonLabel}
+        buttonColor={styles.primaryButton.backgroundColor}
+        accessibilityLabel={t('auth_sign_in_button')}
+        testID="login-submit"
+      >
+        {t('auth_sign_in_button')}
+      </Button>
+
+      <View style={styles.linkRow}>
+        <Text style={styles.linkLead}>{t('auth_first_time')}</Text>
+        <AuthLink
+          label={t('auth_activate_link')}
+          onPress={() =>
+            navigation.navigate('ActivateAccount', {
+              email: identifier.includes('@') ? identifier.trim() : '',
+            })
+          }
+          testID="login-activate-link"
+        />
+      </View>
+
+      <Text style={styles.version}>{getVersionDisplay()}</Text>
+    </AuthLayout>
   );
 };
 

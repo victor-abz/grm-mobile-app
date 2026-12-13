@@ -61,12 +61,12 @@ const Content = ({
 
   // Debug logging for status processing
   useEffect(() => {
-    console.log('🔍 [STEP3] Status data info:', {
+    console.log('[STEP3] Status data info:', {
       statusesCount: statuses.length,
       statusMapSize: statusMap.size,
     });
     if (statusMap.size > 0) {
-      console.log('🔍 [STEP3] Status map sample:', Array.from(statusMap.entries()).slice(0, 3));
+      console.log('[STEP3] Status map sample:', Array.from(statusMap.entries()).slice(0, 3));
     }
   }, [statuses, statusMap]);
 
@@ -80,7 +80,7 @@ const Content = ({
       const userContext = dataManager.getUserContext();
 
       if (!userContext) {
-        console.log('🔍 [ASSIGNMENT] No user context available');
+        console.log('[ASSIGNMENT] No user context available');
         return {
           shouldAssign: false,
           assigneeId: null,
@@ -92,7 +92,7 @@ const Content = ({
       const selectedRegionId = stepLocationParams.administrative_region;
 
       if (!selectedRegionId) {
-        console.log('🔍 [ASSIGNMENT] No administrative region selected');
+        console.log('[ASSIGNMENT] No administrative region selected');
         return {
           shouldAssign: false,
           assigneeId: null,
@@ -105,7 +105,7 @@ const Content = ({
 
       if (!hasRegionAccess) {
         console.log(
-          '🔍 [ASSIGNMENT] User does not have access to administrative region:',
+          '[ASSIGNMENT] User does not have access to administrative region:',
           selectedRegionId
         );
         return {
@@ -120,7 +120,7 @@ const Content = ({
 
       if (!regionAssignment) {
         console.log(
-          '🔍 [ASSIGNMENT] No user assignment found for administrative region:',
+          '[ASSIGNMENT] No user assignment found for administrative region:',
           selectedRegionId
         );
         return {
@@ -137,12 +137,12 @@ const Content = ({
       const userDepartment = regionAssignment.department?.id || regionAssignment.department?.name;
 
       if (!categoryDepartment) {
-        console.log('🔍 [ASSIGNMENT] Category has no assigned department');
+        console.log('[ASSIGNMENT] Category has no assigned department');
         console.log(
-          '🔍 [ASSIGNMENT] Available category fields:',
+          '[ASSIGNMENT] Available category fields:',
           Object.keys(stepTwoParams.category || {})
         );
-        console.log('🔍 [ASSIGNMENT] Category object:', stepTwoParams.category);
+        console.log('[ASSIGNMENT] Category object:', stepTwoParams.category);
         return {
           shouldAssign: false,
           assigneeId: null,
@@ -151,7 +151,7 @@ const Content = ({
       }
 
       if (!userDepartment) {
-        console.log('🔍 [ASSIGNMENT] User has no department in region assignment');
+        console.log('[ASSIGNMENT] User has no department in region assignment');
         return {
           shouldAssign: false,
           assigneeId: null,
@@ -175,7 +175,7 @@ const Content = ({
       const shouldAssign = isDepartmentMatch && isAdminLevelMatch;
       const assigneeId = shouldAssign ? userContext.user?.id : null;
 
-      console.log('🔍 [ASSIGNMENT] Assignment determination:', {
+      console.log('[ASSIGNMENT] Assignment determination:', {
         selectedRegion: {
           id: selectedRegionId,
           name: stepLocationParams.issueLocation?.name,
@@ -214,7 +214,7 @@ const Content = ({
           : `Not assigned - department match: ${isDepartmentMatch}, admin level match: ${isAdminLevelMatch}`,
       };
     } catch (error) {
-      console.error('❌ [ASSIGNMENT] Error determining assignment:', error);
+      console.error('[ASSIGNMENT] Error determining assignment:', error);
       return {
         shouldAssign: false,
         assigneeId: null,
@@ -235,11 +235,11 @@ const Content = ({
     });
 
     try {
-      // ✅ Get user context for both assignment and reporter ID
+      // Get user context for both assignment and reporter ID
       const userContext = dataManager.getUserContext();
       const currentUsername = userContext?.user?.id || credentials?.username;
       console.log(
-        '🔍 [STEP3] User context for issue creation:',
+        '[STEP3] User context for issue creation:',
         userContext,
         'fallback username:',
         currentUsername
@@ -252,7 +252,7 @@ const Content = ({
       });
 
       if (!initialStatus) {
-        console.error('❌ [STEP3] No initial status found in statuses:', statuses);
+        console.error('[STEP3] No initial status found in statuses:', statuses);
         throw new Error('No initial status available. Please contact support.');
       }
 
@@ -261,14 +261,14 @@ const Content = ({
         statusMap.get(initialStatusId) ||
         initialStatus._raw?.status_name ||
         initialStatus.status_name;
-      console.log('🔍 [STEP3] Using initial status:', {
+      console.log('[STEP3] Using initial status:', {
         id: initialStatusId,
         name: initialStatusName,
       });
 
       // Determine assignment based on user context and region/department rules
       const assignmentResult = determineIssueAssignment();
-      console.log('🔍 [STEP3] Assignment result:', assignmentResult);
+      console.log('[STEP3] Assignment result:', assignmentResult);
 
       // Prepare issue data for creation
       const issueData = {
@@ -281,7 +281,7 @@ const Content = ({
         issue_date: stepTwoParams.date ? new Date(stepTwoParams.date).getTime() : Date.now(),
         intake_date: Date.now(),
 
-        // ✅ FIXED: Set administrative_region properly from location params
+        // FIXED: Set administrative_region properly from location params
         administrative_region: stepLocationParams.administrative_region,
 
         // Contact information
@@ -316,24 +316,24 @@ const Content = ({
         assignee: assignmentResult.assigneeId || currentUsername,
       };
 
-      console.log('🔍 [STEP3] Prepared issue data for DataManager:', {
+      console.log('[STEP3] Prepared issue data for DataManager:', {
         ...issueData,
         administrative_region: issueData.administrative_region, // Explicitly log this field
         regionMetadata: stepLocationParams.regionMetadata, // Log metadata for verification
       });
-      console.log('🔍 [STEP3] Assignment info:', {
+      console.log('[STEP3] Assignment info:', {
         willAssign: assignmentResult.shouldAssign,
         assigneeId: assignmentResult.assigneeId,
         reason: assignmentResult.reason,
       });
       console.log(
-        '🔍 [STEP3] Date formats - issue_date:',
+        '[STEP3] Date formats - issue_date:',
         issueData.issue_date,
         'intake_date:',
         issueData.intake_date
       );
 
-      // ✅ USE DataManager instead of watermelonManager directly
+      // USE DataManager instead of watermelonManager directly
       // This ensures proper API sync when online and local storage when offline
       const newIssue = await dataManager.createIssue(issueData);
 
@@ -347,18 +347,18 @@ const Content = ({
       });
 
       // Verify the issue was actually saved by trying to fetch it from local database
-      console.log('🔍 [STEP3] Verifying issue was saved locally...');
+      console.log('[STEP3] Verifying issue was saved locally...');
       try {
         const savedIssue = await watermelonManager.getIssue(newIssue.id);
         if (savedIssue) {
-          console.log('✅ [STEP3] Issue verification successful - issue found in local database');
-          console.log('✅ [STEP3] Saved issue details:', savedIssue);
+          console.log('[STEP3] Issue verification successful - issue found in local database');
+          console.log('[STEP3] Saved issue details:', savedIssue);
         } else {
-          console.error('❌ [STEP3] Issue verification failed - issue not found in local database');
+          console.error('[STEP3] Issue verification failed - issue not found in local database');
           throw new Error('Issue was not properly saved to local database');
         }
       } catch (verifyError) {
-        console.error('❌ [STEP3] Error verifying saved issue:', verifyError);
+        console.error('[STEP3] Error verifying saved issue:', verifyError);
         throw new Error(`Failed to verify issue was saved: ${verifyError.message}`);
       }
 
@@ -370,7 +370,7 @@ const Content = ({
       const trackingCode = newIssue.tracking_code || newIssue.trackingCode;
 
       console.log(
-        '🔍 [STEP3] Navigating to Step 4 with issue ID:',
+        '[STEP3] Navigating to Step 4 with issue ID:',
         issueId,
         'tracking code:',
         trackingCode
@@ -401,23 +401,24 @@ const Content = ({
       }
 
       if (attachmentsToCreate.length > 0) {
-        console.log('🔍 [STEP3] Batch creating attachments...');
+        console.log('[STEP3] Batch creating attachments...');
         try {
           await watermelonManager.createIssueAttachments(attachmentsToCreate);
-          console.log('✅ [STEP3] All attachments created successfully.');
+          console.log('[STEP3] All attachments created successfully.');
         } catch (attachmentError) {
-          console.error('❌ [STEP3] Error creating attachments:', attachmentError);
+          console.error('[STEP3] Error creating attachments:', attachmentError);
           Alert.alert(t('error'), t('attachment_creation_error'), [
             { text: t('ok'), style: 'default' },
           ]);
         }
       } else {
-        console.log('🔍 [STEP3] No attachments to create.');
+        console.log('[STEP3] No attachments to create.');
       }
 
       navigation.navigate('CitizenReportStep4', {
         issueId,
         trackingCode,
+        referralMessage: stepTwoParams?.category?.referral_message || '',
       });
     } catch (error) {
       logger.error('Issue creation failed', error, {
@@ -611,7 +612,7 @@ const Content = ({
   );
 };
 
-// ✅ Enhanced withObservables with proper status inclusion
+// Enhanced withObservables with proper status inclusion
 const enhance = withObservables([], () => ({
   // Include statuses for initial status lookup using shared lookup processing
   categories: watermelonManager.getDatabase().get('grm_issue_categories').query().observe(),

@@ -29,7 +29,7 @@ const theme = {
 const WHATSAPP_LINK = 'http://api.whatsapp.com/send?phone=';
 const PHONE_CALL_LINK = 'tel:';
 
-const Content = ({ issue, navigation, statuses = [], userContext }) => {
+const Content = ({ issue, navigation, statuses = [], userContext, accessAllowed = true }) => {
   const { t } = useTranslation();
   const { currentUserId, isIdentityMasked } = useCitizenPrivacy(userContext);
 
@@ -156,7 +156,7 @@ const Content = ({ issue, navigation, statuses = [], userContext }) => {
     executeAction,
     goToDetails,
     goToHistory,
-  } = useIssueActions(enrichedIssue, statuses, currentUserId, navigation, t);
+  } = useIssueActions(enrichedIssue, statuses, currentUserId, navigation, t, { accessAllowed });
 
   // ========== LINKING FUNCTIONS ==========
   const whatsApp = () => {

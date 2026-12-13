@@ -3,6 +3,7 @@ import { FrappeApp } from 'frappe-js-sdk';
 import { AuthContext } from './AuthProvider';
 import { FRAPPE_BASE_URL } from '../utils/constants';
 import { logger } from '../utils/logger';
+import { appVersionHeaders } from '../utils/version';
 
 const FrappeContext = createContext();
 
@@ -24,11 +25,16 @@ const FrappeProvider = ({ children }) => {
         hasToken: !!accessToken,
       });
 
-      const frappe = new FrappeApp(FRAPPE_BASE_URL, {
-        useToken: true,
-        type: 'Bearer',
-        token: () => accessToken,
-      });
+      const frappe = new FrappeApp(
+        FRAPPE_BASE_URL,
+        {
+          useToken: true,
+          type: 'Bearer',
+          token: () => accessToken,
+        },
+        undefined,
+        appVersionHeaders()
+      );
 
       setDb(frappe.db());
       setCall(frappe.call());

@@ -142,9 +142,9 @@ const Content = ({
     goToPreviousPage,
     goToPage,
     refreshCurrentTab,
-  } = useIssueSearchPagination(currentUserId, statuses, userContext);
+  } = useIssueSearchPagination(currentUserId, statuses, userContext, categories);
 
-  console.log('🔍 [IssueSearch] User context:', {
+  console.log('[IssueSearch] User context:', {
     user: userContext?.user,
     currentUserId,
   });
@@ -167,15 +167,15 @@ const Content = ({
 
   // Enrich paginated issues with resolved labels for display
   const enrichedIssues = useMemo(() => {
-    console.log('🔍 [IssueSearch] enrichedIssues - Raw issues:', issues?.length || 0);
-    console.log('🔍 [IssueSearch] enrichedIssues - Issues sample:', issues?.slice(0, 2));
+    console.log('[IssueSearch] enrichedIssues - Raw issues:', issues?.length || 0);
+    console.log('[IssueSearch] enrichedIssues - Issues sample:', issues?.slice(0, 2));
 
     if (!issues || issues.length === 0) {
-      console.log('⚠️ [IssueSearch] No issues to enrich');
+      console.log('[IssueSearch] No issues to enrich');
       return [];
     }
 
-    console.log('🔍 [IssueSearch] Lookup maps status:');
+    console.log('[IssueSearch] Lookup maps status:');
     console.log('  - Categories:', lookupMaps.categoryMap.size);
     console.log('  - Types:', lookupMaps.typeMap.size);
     console.log('  - Statuses:', lookupMaps.statusMap.size);
@@ -187,7 +187,7 @@ const Content = ({
       const issueData = issue;
 
       if (index < 2) {
-        console.log(`🔍 [IssueSearch] Processing issue ${index}:`, {
+        console.log(`[IssueSearch] Processing issue ${index}:`, {
           id: issueData.id,
           category: issueData.category,
           status: issueData.status,
@@ -248,7 +248,7 @@ const Content = ({
       };
 
       if (index < 2) {
-        console.log(`🔍 [IssueSearch] Enriched issue ${index}:`, {
+        console.log(`[IssueSearch] Enriched issue ${index}:`, {
           id: enriched.id,
           categoryLabel: enriched.categoryLabel,
           statusLabel: enriched.statusLabel,
@@ -261,7 +261,7 @@ const Content = ({
       return enriched;
     });
 
-    console.log(`✅ [IssueSearch] Enriched ${enrichedData.length} issues`);
+    console.log(`[IssueSearch] Enriched ${enrichedData.length} issues`);
     return enrichedData;
   }, [issues, lookupMaps, maskCitizenName, t]);
 

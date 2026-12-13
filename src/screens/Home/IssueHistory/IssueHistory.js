@@ -15,7 +15,7 @@ const IssueHistory = ({ route, issue, comments, users }) => {
   // Get the issue from route params or from the observable
   const issueData = Array.isArray(issue) && issue.length > 0 ? issue[0] : issue || params.item;
 
-  console.log('🔍 [IssueHistory] Component received:', {
+  console.log('[IssueHistory] Component received:', {
     issueId: params?.issueId || params?.item?.id,
     issueData: issueData ? 'Present' : 'Missing',
     commentsCount: comments?.length || 0,
@@ -54,7 +54,7 @@ const enhance = withObservables(['route'], ({ route }) => {
         .query(Q.where('id', issueId))
         .observe();
 
-      // ✅ NEW: Observe comments for this specific issue
+      // NEW: Observe comments for this specific issue
       observables.comments = watermelonManager
         .getDatabase()
         .get('grm_issue_comments')
@@ -64,10 +64,10 @@ const enhance = withObservables(['route'], ({ route }) => {
         )
         .observe();
 
-      // ✅ NEW: Observe all users for name lookup
+      // NEW: Observe all users for name lookup
       observables.users = watermelonManager.getDatabase().get('users').query().observe();
 
-      console.log('🔍 [IssueHistory] Setting up observables for issue:', issueId);
+      console.log('[IssueHistory] Setting up observables for issue:', issueId);
     }
 
     return observables;

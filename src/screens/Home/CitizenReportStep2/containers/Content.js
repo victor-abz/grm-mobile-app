@@ -45,6 +45,7 @@ import {
   processCategories,
   processTypes,
   getCategoryById,
+  filterCategoriesByType,
 } from '../../../../utils/citizenReportUtils';
 
 const theme = {
@@ -130,19 +131,19 @@ const Content = ({ stepOneParams, categories = [], types = [], projectLinks = []
 
   // Placeholder for sub-types (not implemented in current Frappe structure)
   const itemsSubTypes = useMemo(() => {
-    console.log('🔍 [STEP2] ItemsSubTypes - returning empty array (not implemented)');
+    console.log('[STEP2] ItemsSubTypes - returning empty array (not implemented)');
     return [];
   }, []);
 
   // Placeholder for components (not implemented in current Frappe structure)
   const _components = useMemo(() => {
-    console.log('🔍 [STEP2] Components - returning empty array (not implemented)');
+    console.log('[STEP2] Components - returning empty array (not implemented)');
     return [];
   }, []);
 
   // Placeholder for sub-components (not implemented in current Frappe structure)
   const _subComponents = useMemo(() => {
-    console.log('🔍 [STEP2] SubComponents - returning empty array (not implemented)');
+    console.log('[STEP2] SubComponents - returning empty array (not implemented)');
     return [];
   }, []);
 
@@ -151,25 +152,37 @@ const Content = ({ stepOneParams, categories = [], types = [], projectLinks = []
     const result = selectedIssueType
       ? itemsSubTypes.filter((obj) => obj.parent_id === selectedIssueType.id)
       : [];
-    console.log('🔍 [STEP2] FilterSubType result:', result);
+    console.log('[STEP2] FilterSubType result:', result);
     return result;
   }, [selectedIssueType, itemsSubTypes]);
 
-  // Show all categories (using processed categories from shared utility)
+  // Type comes first: only offer the categories set up for the chosen type
+  // (a category with no types listed applies to every type).
   const filterCategory = useMemo(() => {
-    console.log(
-      '🔍 [STEP2] FilterCategory - using processed categories:',
-      processedCategories.length
-    );
-    return processedCategories;
-  }, [processedCategories]);
+    if (!selectedIssueType?.id) return [];
+    return filterCategoriesByType(processedCategories, selectedIssueType.id);
+  }, [processedCategories, selectedIssueType]);
+
+  // Changing the type clears a category that no longer applies to it.
+  useEffect(() => {
+    if (pickerValue2 && !filterCategory.some((category) => category.id === pickerValue2)) {
+      setPickerValue2(null);
+    }
+  }, [filterCategory, pickerValue2]);
+
+  let categoryPlaceholder = t('step_2_placeholder_2');
+  if (!selectedIssueType) {
+    categoryPlaceholder = t('step_2_choose_type_first');
+  } else if (processedCategories.length > 0 && filterCategory.length === 0) {
+    categoryPlaceholder = t('step_2_no_category_for_type');
+  }
 
   // Filtering logic for sub-components (currently empty)
   const _filterSubComponent = useMemo(() => {
     const result = _selectedIssueComponent
       ? _subComponents.filter((obj) => obj.parent_id === _selectedIssueComponent.id)
       : [];
-    console.log('🔍 [STEP2] FilterSubComponent result:', result);
+    console.log('[STEP2] FilterSubComponent result:', result);
     return result;
   }, [_selectedIssueComponent, _subComponents]);
 
@@ -269,7 +282,7 @@ const Content = ({ stepOneParams, categories = [], types = [], projectLinks = []
         await recordingInstance.prepareToRecordAsync(Audio.RECORDING_OPTIONS_PRESET_HIGH_QUALITY);
         await recordingInstance.startAsync();
         setRecording(recordingInstance);
-        console.log('🎙️ Recording started');
+        console.log('Recording started');
       } catch (err) {
         console.error('Failed to start recording:', err);
       }
@@ -293,7 +306,7 @@ const Content = ({ stepOneParams, categories = [], types = [], projectLinks = []
       },
     ]);
     setRecording(undefined);
-    console.log('🎙️ Recording stopped and saved');
+    console.log('Recording stopped and saved');
   };
 
   useEffect(() => {
@@ -588,21 +601,21 @@ const Content = ({ stepOneParams, categories = [], types = [], projectLinks = []
 
   // Debug logging for data structures
   useEffect(() => {
-    console.log('🔍 CitizenReportStep2 Debug Info:', {
+    console.log('CitizenReportStep2 Debug Info:', {
       categoriesCount: categories.length,
       typesCount: types.length,
       processedCategoriesCount: processedCategories.length,
       processedTypesCount: processedTypes.length,
     });
     if (processedCategories.length > 0) {
-      console.log('🔍 [STEP2] Sample processed category:', {
+      console.log('[STEP2] Sample processed category:', {
         id: processedCategories[0].id,
         categoryName: processedCategories[0].categoryName,
         confidentiality_level: processedCategories[0].confidentiality_level,
       });
     }
     if (processedTypes.length > 0) {
-      console.log('🔍 [STEP2] Sample processed type:', {
+      console.log('[STEP2] Sample processed type:', {
         id: processedTypes[0].id,
         typeName: processedTypes[0].typeName,
       });
@@ -782,11 +795,12 @@ const Content = ({ stepOneParams, categories = [], types = [], projectLinks = []
             }}
             zIndex={3000}
             zIndexInverse={2000}
-            placeholder={t('step_2_placeholder_2')}
+            placeholder={categoryPlaceholder}
             value={pickerValue2}
             items={filterCategory}
             setPickerValue={setPickerValue2}
             loading={!processedCategories.length}
+            disabled={!selectedIssueType || filterCategory.length === 0}
             // setItems={setItems2}
           />
         </View>

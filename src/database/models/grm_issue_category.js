@@ -22,6 +22,15 @@ export default class GrmIssueCategory extends Model {
 
   @field('administrative_level') administrativeLevel;
 
+  // JSON-encoded array of issue type ids; use parseIssueTypes() to read it.
+  @field('issue_types') issueTypes;
+
+  @field('referral_message') referralMessage;
+
+  @field('escalation_role') escalationRole;
+
+  @field('handler_role') handlerRole;
+
   // Add Frappe sync timestamp fields
   @date('creation') creation;
 

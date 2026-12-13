@@ -54,7 +54,7 @@ const ActionDialog = ({
         inputType: 'multiline',
         inputValue: formInputs.reason || '',
         inputField: 'reason',
-        primaryDisabled: !formInputs.reason || formInputs.reason === '',
+        primaryDisabled: !formInputs.reason || formInputs.reason.trim() === '',
       },
       [DIALOG_TYPES.RECORD_STEPS]: {
         title: t('record_steps_taken') || 'Record Steps',
@@ -111,8 +111,9 @@ const ActionDialog = ({
         inputType: 'multiline',
         inputValue: formInputs.reason || '',
         inputField: 'reason',
-        inputPlaceholder:
-          t('appeal_reason_placeholder') || 'Please provide reason for appeal (optional)',
+        inputPlaceholder: t('appeal_reason_placeholder') || 'Enter your appeal reason...',
+        // Yes = appeal; it stays off until the citizen says why.
+        primaryDisabled: !formInputs.reason || formInputs.reason.trim() === '',
         isDestructiveSecondary: true,
       },
     };

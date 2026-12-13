@@ -6,7 +6,7 @@ import 'intl';
 import 'intl/locale-data/jsonp/en';
 
 /* eslint-disable react/no-unknown-property */
-import React, { useEffect } from 'react';
+import React, { Suspense, useEffect } from 'react';
 import * as SplashScreen from 'expo-splash-screen';
 import { Provider as ReduxProvider } from 'react-redux';
 import { Provider as PaperProvider } from 'react-native-paper';
@@ -15,6 +15,7 @@ import { AuthProvider } from './src/providers/AuthProvider';
 import { FrappeProvider } from './src/providers/FrappeProvider';
 import { DataProvider } from './src/providers/DataProvider';
 import Router from './src/router';
+import AppUpdateRequiredListener from './src/components/AppUpdateRequiredListener';
 import { paperTheme } from './src/theme';
 import { installNetworkInterceptor } from './src/utils/networkInterceptor';
 import { networkLogger } from './src/utils/networkLogger';
@@ -74,7 +75,14 @@ const App = () => {
         <FrappeProvider>
           <DataProvider>
             <PaperProvider theme={paperTheme}>
-              <Router />
+              <AppUpdateRequiredListener />
+              {/* The language loads asynchronously (AsyncStorage), so any
+                  screen calling useTranslation suspends on its first render.
+                  Without a boundary React raises "A component suspended while
+                  responding to synchronous input". */}
+              <Suspense fallback={null}>
+                <Router />
+              </Suspense>
             </PaperProvider>
           </DataProvider>
         </FrappeProvider>

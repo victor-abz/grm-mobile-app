@@ -5,8 +5,17 @@
  */
 
 import { createLookupMap } from './issueDetailUtils';
+import { getCategoryIssueTypes } from './categoryRules';
 
-// Map WatermelonDB table names → Frappe DocType
+// Type-first filtering helpers live in categoryRules (shared with sync/lookup).
+export {
+  parseIssueTypes,
+  encodeIssueTypes,
+  categoryAppliesToType,
+  filterCategoriesByType,
+} from './categoryRules';
+
+// Map WatermelonDB table names  Frappe DocType
 const TABLE_TO_DOCTYPE_MAP = {
   grm_issues: 'GRM Issue',
   grm_issue_categories: 'GRM Issue Category',
@@ -27,8 +36,8 @@ export function filterByProject(records, projectId, projectLinks = []) {
   console.log('projectLinks in filters', projectLinks);
   if (!projectId) return records;
   try {
-    console.log('🔍 [FILTER] Filtering records by projectId:', projectId);
-    console.log('🔍 [FILTER] Total incoming records:', records?.length || 0);
+    console.log('[FILTER] Filtering records by projectId:', projectId);
+    console.log('[FILTER] Total incoming records:', records?.length || 0);
 
     const filtered = records.filter((rec, index) => {
       const raw = rec?._raw || rec;
@@ -36,7 +45,7 @@ export function filterByProject(records, projectId, projectLinks = []) {
       // Try direct project field first (regions, etc.)
       let belongs = raw?.project === projectId;
 
-      // Resolve Watermelon table name → DocType
+      // Resolve Watermelon table name  DocType
       if (!belongs) {
         // Attempt to get table name from model/collection metadata
         const wmTable = rec?.collection?.modelClass?.table || rec?.constructor?.table || raw?.table;
@@ -70,10 +79,10 @@ export function filterByProject(records, projectId, projectLinks = []) {
       return belongs;
     });
 
-    console.log('✅ [FILTER] Filtered records count:', filtered.length);
+    console.log('[FILTER] Filtered records count:', filtered.length);
     return filtered;
   } catch (err) {
-    console.error('❌ [FILTER] Error during project filtering:', err);
+    console.error('[FILTER] Error during project filtering:', err);
     // Fallback: return original records to avoid breaking flow
     return records;
   }
@@ -88,7 +97,7 @@ export const processAgeGroups = (ageGroups, projectId = null, projectLinks = [])
   const filteredGroups = filterByProject(ageGroups, projectId, projectLinks);
 
   if (!filteredGroups || filteredGroups.length === 0) {
-    console.log('🔍 [CITIZEN_REPORT] Age groups - no data available');
+    console.log('[CITIZEN_REPORT] Age groups - no data available');
     return [];
   }
 
@@ -108,9 +117,9 @@ export const processAgeGroups = (ageGroups, projectId = null, projectLinks = [])
       updatedAt: ageGroup.updatedAt,
     }));
 
-  console.log(`✅ [CITIZEN_REPORT] Age groups processed: ${result.length} items`);
+  console.log(`[CITIZEN_REPORT] Age groups processed: ${result.length} items`);
   if (result.length > 0) {
-    console.log('🔍 [CITIZEN_REPORT] Sample age group:', {
+    console.log('[CITIZEN_REPORT] Sample age group:', {
       name: result[0].name,
       label: result[0].label,
       ageGroup: result[0].ageGroup,
@@ -132,7 +141,7 @@ export const processCitizenGroupsByType = (
   const filteredCitizenGroups = filterByProject(citizenGroups, projectId, projectLinks);
 
   if (!filteredCitizenGroups || filteredCitizenGroups.length === 0) {
-    console.log(`🔍 [CITIZEN_REPORT] Citizen groups type ${groupType} - no data available`);
+    console.log(`[CITIZEN_REPORT] Citizen groups type ${groupType} - no data available`);
     return [];
   }
 
@@ -145,7 +154,7 @@ export const processCitizenGroupsByType = (
         (group.groupType === String(groupType) || group.groupType === groupType)
     )
     .map((group) => {
-      console.log(`🔍 [CITIZEN_REPORT] Processing citizen group type ${groupType}:`, {
+      console.log(`[CITIZEN_REPORT] Processing citizen group type ${groupType}:`, {
         id: group.id,
         groupName: group.groupName,
         groupType: group.groupType,
@@ -168,10 +177,10 @@ export const processCitizenGroupsByType = (
     });
 
   console.log(
-    `✅ [CITIZEN_REPORT] Citizen groups type ${groupType} processed: ${result.length} items`
+    `[CITIZEN_REPORT] Citizen groups type ${groupType} processed: ${result.length} items`
   );
   if (result.length > 0) {
-    console.log(`🔍 [CITIZEN_REPORT] Sample citizen group type ${groupType}:`, {
+    console.log(`[CITIZEN_REPORT] Sample citizen group type ${groupType}:`, {
       name: result[0].name,
       label: result[0].label,
       groupName: result[0].groupName,
@@ -190,7 +199,7 @@ export const processCategories = (categories, projectId = null, projectLinks = [
 
   const filtered = filterByProject(categories, projectId, projectLinks);
   if (!filtered || filtered.length === 0) {
-    console.log('🔍 [CITIZEN_REPORT] Categories - no data available after project filter');
+    console.log('[CITIZEN_REPORT] Categories - no data available after project filter');
     return [];
   }
 
@@ -210,14 +219,17 @@ export const processCategories = (categories, projectId = null, projectLinks = [
         assigned_department: rawData.assignedDepartment || rawData.assigned_department,
         administrative_level: rawData.administrativeLevel || rawData.administrative_level,
         categoryName: rawData.categoryName || rawData.category_name,
+        issue_types: getCategoryIssueTypes(category),
+        referral_message: rawData.referralMessage || rawData.referral_message || '',
+        handler_role: rawData.handlerRole || rawData.handler_role || null,
         // Keep reference to original model
         _model: category,
       };
     });
 
-  console.log(`✅ [CITIZEN_REPORT] Categories processed: ${result.length} items`);
+  console.log(`[CITIZEN_REPORT] Categories processed: ${result.length} items`);
   if (result.length > 0) {
-    console.log('🔍 [CITIZEN_REPORT] Sample category:', {
+    console.log('[CITIZEN_REPORT] Sample category:', {
       id: result[0].id,
       categoryName: result[0].categoryName,
       confidentiality_level: result[0].confidentiality_level,
@@ -233,7 +245,7 @@ export const processCategories = (categories, projectId = null, projectLinks = [
 export const processTypes = (types, projectId = null, projectLinks = []) => {
   const filtered = filterByProject(types, projectId, projectLinks);
   if (!filtered || filtered.length === 0) {
-    console.log('🔍 [CITIZEN_REPORT] Types - no data available after project filter');
+    console.log('[CITIZEN_REPORT] Types - no data available after project filter');
     return [];
   }
 
@@ -248,9 +260,9 @@ export const processTypes = (types, projectId = null, projectLinks = []) => {
       _model: type,
     }));
 
-  console.log(`✅ [CITIZEN_REPORT] Types processed: ${result.length} items`);
+  console.log(`[CITIZEN_REPORT] Types processed: ${result.length} items`);
   if (result.length > 0) {
-    console.log('🔍 [CITIZEN_REPORT] Sample type:', {
+    console.log('[CITIZEN_REPORT] Sample type:', {
       id: result[0].id,
       typeName: result[0].typeName,
     });
@@ -267,7 +279,7 @@ export const getCategoryById = (categories, categoryId) => {
 
   const category = categories.find((cat) => cat.id === categoryId);
   if (!category) {
-    console.warn('🔍 [CITIZEN_REPORT] Category not found for value:', categoryId);
+    console.warn('[CITIZEN_REPORT] Category not found for value:', categoryId);
     return null;
   }
 
@@ -281,9 +293,12 @@ export const getCategoryById = (categories, categoryId) => {
     assigned_department: rawData.assignedDepartment || rawData.assigned_department,
     administrative_level: rawData.administrativeLevel || rawData.administrative_level,
     categoryName: rawData.categoryName || rawData.category_name,
+    issue_types: getCategoryIssueTypes(category),
+    referral_message: rawData.referralMessage || rawData.referral_message || '',
+    handler_role: rawData.handlerRole || rawData.handler_role || null,
   };
 
-  console.log('🔍 [CITIZEN_REPORT] Selected category:', processedCategory);
+  console.log('[CITIZEN_REPORT] Selected category:', processedCategory);
   return processedCategory;
 };
 
@@ -294,7 +309,7 @@ export const getCategoryById = (categories, categoryId) => {
 export const processRegions = (regions, projectId = null) => {
   const filtered = filterByProject(regions, projectId);
   if (!filtered || filtered.length === 0) {
-    console.log('🔍 [CITIZEN_REPORT] Regions - no data available after project filter');
+    console.log('[CITIZEN_REPORT] Regions - no data available after project filter');
     return [];
   }
 
@@ -310,7 +325,7 @@ export const processRegions = (regions, projectId = null) => {
       _model: region,
     }));
 
-  console.log(`✅ [CITIZEN_REPORT] Regions processed: ${result.length} items`);
+  console.log(`[CITIZEN_REPORT] Regions processed: ${result.length} items`);
   return result;
 };
 

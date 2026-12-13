@@ -28,7 +28,7 @@ const Router = ({ theme: _theme }) => {
   // Show loading while authentication state is being determined or fonts are loading
   if ((!fontsLoaded && !fontError) || authLoading) {
     console.log(
-      '🔄 Router: Loading state - fontsLoaded:',
+      'Router: Loading state - fontsLoaded:',
       fontsLoaded,
       'fontError:',
       fontError,
@@ -48,10 +48,10 @@ const Router = ({ theme: _theme }) => {
 
   // If there's a font error, log it but continue with system fonts
   if (fontError) {
-    console.warn('❌ Font loading error:', fontError);
+    console.warn('Font loading error:', fontError);
   }
 
-  console.log('✅ Router: Ready - isAuthenticated:', isAuthenticated, 'fontsLoaded:', fontsLoaded);
+  console.log('Router: Ready - isAuthenticated:', isAuthenticated, 'fontsLoaded:', fontsLoaded);
 
   const navTheme = {
     ...DefaultTheme,

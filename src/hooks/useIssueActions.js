@@ -15,8 +15,19 @@ import { shouldMaskCitizenIdentity } from '../utils/issueDetailUtils';
 
 /**
  * Central hook for managing issue actions
+ *
+ * `options.accessAllowed` is false when the issue is in a restricted category
+ * (e.g. GBV) the user does not hold the role for (utils/categoryRules). Every
+ * action is then disabled; the server rejects such updates in any case.
  */
-export const useIssueActions = (enrichedIssue, statuses, currentUserId, navigation, t) => {
+export const useIssueActions = (
+  enrichedIssue,
+  statuses,
+  currentUserId,
+  navigation,
+  t,
+  { accessAllowed = true } = {}
+) => {
   // ========== STATE MANAGEMENT ==========
   // Centralized dialog state
   const [dialogs, setDialogs] = useState({
@@ -48,7 +59,7 @@ export const useIssueActions = (enrichedIssue, statuses, currentUserId, navigati
   // ========== COMPUTED VALUES ==========
   // Memoize button states calculation for performance
   const buttonStates = useMemo(() => {
-    if (!enrichedIssue || !statuses || statuses.length === 0) {
+    if (!accessAllowed || !enrichedIssue || !statuses || statuses.length === 0) {
       // Return default state when data is not ready, but buttons should still be visible
       return {
         isIssueAssignedToMe: false,
@@ -74,6 +85,7 @@ export const useIssueActions = (enrichedIssue, statuses, currentUserId, navigati
     currentUserId,
     actionStates.disableEscalation,
     actionStates.lastActionTimestamp,
+    accessAllowed,
   ]);
 
   // The confidentiality rule lives in one place, so this header cannot disagree
@@ -137,6 +149,9 @@ export const useIssueActions = (enrichedIssue, statuses, currentUserId, navigati
         [ACTION_TYPES.RECORD_STEPS]: () => formInputs.comment.trim() !== '',
         [ACTION_TYPES.RECORD_RESOLUTION]: () => formInputs.resolution.trim() !== '',
         [ACTION_TYPES.RATE]: () => formInputs.rating > 0,
+        // An appeal says the resolution was not accepted: the officer who
+        // picks it up again needs to know why, so the reason is required.
+        [ACTION_TYPES.APPEAL]: () => formInputs.reason.trim() !== '',
       };
 
       const validator = validators[actionType];
@@ -165,7 +180,7 @@ export const useIssueActions = (enrichedIssue, statuses, currentUserId, navigati
           [ACTION_TYPES.RATE]:
             formInputs.rating > 0 ? `Rating: ${formInputs.rating}/5` : 'No rating provided',
           [ACTION_TYPES.ACCEPT]: t('issue_was_accepted_by_user', { user: currentUserId }),
-          [ACTION_TYPES.APPEAL]: formInputs.reason || t('appeal_submitted_by_citizen'),
+          [ACTION_TYPES.APPEAL]: formInputs.reason.trim(),
         };
         return commentMappings[actionType] || t('status_updated');
       };
@@ -214,10 +229,7 @@ export const useIssueActions = (enrichedIssue, statuses, currentUserId, navigati
           },
           [ACTION_TYPES.APPEAL]: {
             actionTaken: t('submitted_appeal') || 'Submitted appeal',
-            text:
-              formInputs.reason ||
-              t('appeal_submitted_explanation') ||
-              'Appeal has been submitted for review',
+            text: formInputs.reason.trim(),
           },
         };
 
@@ -283,10 +295,7 @@ export const useIssueActions = (enrichedIssue, statuses, currentUserId, navigati
             [ACTION_TYPES.APPEAL]: () => {
               issue.appealSubmitted = true;
               issue.appealDate = now;
-              // Store appeal reason from the rating dialog if provided
-              if (formInputs.reason && formInputs.reason.trim()) {
-                issue.appealReason = formInputs.reason;
-              }
+              issue.appealReason = formInputs.reason.trim();
               // Keep rating if it was provided
               if (formInputs.rating > 0) {
                 issue.rating = formInputs.rating;
@@ -371,6 +380,11 @@ export const useIssueActions = (enrichedIssue, statuses, currentUserId, navigati
         return false;
       }
 
+      if (!accessAllowed) {
+        showToast(t('issue_restricted_category'));
+        return false;
+      }
+
       if (!validateInput(actionType)) {
         const errorMessages = {
           [ACTION_TYPES.REJECT]: t('please_provide_rejection_reason'),
@@ -378,6 +392,7 @@ export const useIssueActions = (enrichedIssue, statuses, currentUserId, navigati
           [ACTION_TYPES.RECORD_STEPS]: t('please_provide_steps_taken'),
           [ACTION_TYPES.RECORD_RESOLUTION]: t('please_provide_resolution_details'),
           [ACTION_TYPES.RATE]: t('please_select_rating'),
+          [ACTION_TYPES.APPEAL]: t('please_provide_appeal_reason'),
         };
         showToast(errorMessages[actionType] || t('please_fill_required_fields'));
         return false;
@@ -413,6 +428,7 @@ export const useIssueActions = (enrichedIssue, statuses, currentUserId, navigati
     },
     [
       enrichedIssue,
+      accessAllowed,
       formInputs,
       statuses,
       t,
@@ -439,6 +455,7 @@ export const useIssueActions = (enrichedIssue, statuses, currentUserId, navigati
     formInputs,
     actionStates,
     buttonStates,
+    accessAllowed,
     citizenName: _citizenName,
 
     // Actions

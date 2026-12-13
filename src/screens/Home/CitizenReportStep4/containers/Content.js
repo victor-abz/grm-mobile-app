@@ -40,7 +40,7 @@ const Content = ({
   users = [],
 }) => {
   const { t } = useTranslation();
-  const { issueId, trackingCode } = route?.params || {};
+  const { issueId, trackingCode, referralMessage: referralFromRoute } = route?.params || {};
   const [isLoading, setIsLoading] = useState(true);
 
   // Log screen load
@@ -76,7 +76,18 @@ const Content = ({
     return enrichIssueData(rawIssue, lookupMaps, t);
   }, [issue, lookupMaps, t]);
 
-  console.log('🔍 [STEP4] Component rendered with:', {
+  // A sensitive category (e.g. GBV) can carry a referral message telling the
+  // reporter where to get help; read it from the synced category, falling
+  // back to the copy Step 3 passed along.
+  const referralMessage = useMemo(() => {
+    const rawIssue = Array.isArray(issue) && issue.length > 0 ? issue[0] : null;
+    const categoryId = rawIssue?._raw?.category || rawIssue?.category;
+    const category = categoryId ? categories.find((item) => item.id === categoryId) : null;
+    const fromCategory = category?._raw?.referral_message || category?.referralMessage;
+    return (fromCategory || referralFromRoute || '').trim();
+  }, [issue, categories, referralFromRoute]);
+
+  console.log('[STEP4] Component rendered with:', {
     issueId,
     trackingCode,
     hasIssue: !!actualIssue,
@@ -109,11 +120,11 @@ const Content = ({
     let timeoutId;
 
     if (issueId) {
-      console.log('🔍 [STEP4] Setting up loading timeout for issue:', issueId);
+      console.log('[STEP4] Setting up loading timeout for issue:', issueId);
 
       // If issue is found, clear timeout and stop loading
       if (actualIssue) {
-        console.log('✅ [STEP4] Issue loaded and enriched successfully:', {
+        console.log('[STEP4] Issue loaded and enriched successfully:', {
           id: actualIssue.id,
           trackingCode: actualIssue.tracking_code || actualIssue.trackingCode,
           categoryLabel: actualIssue.categoryLabel,
@@ -123,7 +134,7 @@ const Content = ({
         setIsLoading(false);
       }
     } else {
-      console.log('🔍 [STEP4] No issueId provided in route params');
+      console.log('[STEP4] No issueId provided in route params');
       setIsLoading(false);
     }
 
@@ -178,6 +189,12 @@ const Content = ({
       >
         {actualIssue?.tracking_code}
       </Text>
+      {referralMessage ? (
+        <View style={{ paddingHorizontal: 23, marginBottom: 30 }}>
+          <Text style={styles.stepSubtitle}>{t('referral_message_title')}</Text>
+          <Text style={[styles.stepDescription, { lineHeight: 18 }]}>{referralMessage}</Text>
+        </View>
+      ) : null}
       <View style={{ alignSelf: 'center' }}>
         {/* <View */}
         {/*  style={{ */}
@@ -227,14 +244,14 @@ const Content = ({
   );
 };
 
-// ✅ Enhanced withObservables with better error handling and proper route access
+// Enhanced withObservables with better error handling and proper route access
 // Includes all lookup data for issue enrichment
 const enhance = withObservables(['route'], ({ route }) => {
-  console.log('🔍 [STEP4] withObservables called with route:', route);
+  console.log('[STEP4] withObservables called with route:', route);
 
   // Safety check for route and params
   if (!route || !route.params) {
-    console.log('🔍 [STEP4] No route or params provided, returning empty observables');
+    console.log('[STEP4] No route or params provided, returning empty observables');
     return {
       issue: watermelonManager
         .getDatabase()
@@ -257,13 +274,13 @@ const enhance = withObservables(['route'], ({ route }) => {
     };
   }
 
-  console.log('🔍 [STEP4] Route params:', route.params);
+  console.log('[STEP4] Route params:', route.params);
 
   const { issueId } = route.params;
-  console.log('🔍 [STEP4] withObservables called with issueId:', issueId);
+  console.log('[STEP4] withObservables called with issueId:', issueId);
 
   if (!issueId) {
-    console.log('🔍 [STEP4] No issueId provided, returning empty observables');
+    console.log('[STEP4] No issueId provided, returning empty observables');
     return {
       issue: watermelonManager
         .getDatabase()
@@ -287,7 +304,7 @@ const enhance = withObservables(['route'], ({ route }) => {
   }
 
   try {
-    console.log('🔍 [STEP4] Creating observables for ID:', issueId);
+    console.log('[STEP4] Creating observables for ID:', issueId);
     const database = watermelonManager.getDatabase();
     const issuesCollection = database.get('grm_issues');
 
@@ -307,7 +324,7 @@ const enhance = withObservables(['route'], ({ route }) => {
       users: database.get('users').query().observe(),
     };
   } catch (error) {
-    console.error('❌ [STEP4] Error in withObservables:', error);
+    console.error('[STEP4] Error in withObservables:', error);
     return {
       issue: watermelonManager
         .getDatabase()

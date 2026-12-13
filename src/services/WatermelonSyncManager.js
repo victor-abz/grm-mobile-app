@@ -2,6 +2,8 @@ import { synchronize } from '@nozbe/watermelondb/sync';
 import { Q } from '@nozbe/watermelondb';
 import * as FileSystem from 'expo-file-system';
 import { logger } from '../utils/logger';
+import { AppUpdateRequiredError, getServerMessage, isAppUpdateRequired } from '../utils/syncErrors';
+import { normalizeCategoryRows } from '../utils/categoryRules';
 
 /**
  * Tables whose emptiness means the device holds no usable data at all.
@@ -38,6 +40,16 @@ const RECONCILED_TABLES = [...BOOTSTRAP_TABLES, 'grm_issue_departments'];
  */
 const MAX_SYNC_PAGES = 50;
 
+/** Sync phase announced when the server refused the sync with HTTP 426. */
+export const SYNC_PHASE_UPDATE_REQUIRED = 'update_required';
+
+/**
+ * Listeners notified by every WatermelonSyncManager instance. DataManager
+ * builds a new instance on each login, so app-wide listeners (the root
+ * "update required" prompt) register here once instead of per instance.
+ */
+const globalSyncListeners = [];
+
 /**
  * WatermelonDB Sync Manager
  * Implements the official WatermelonDB sync protocol to synchronize data
@@ -49,6 +61,11 @@ class WatermelonSyncManager {
     this.frappeCall = frappeCall; // Frappe SDK call instance from FrappeProvider
     this.syncInProgress = false;
     this.lastSyncTimestamp = null;
+    // Files pulled with base64 data are written to disk inside pullChanges,
+    // before WatermelonDB has applied that same pull. A brand-new attachment
+    // row does not exist yet at that point, so its local path waits here and
+    // is applied once synchronize() has committed the page.
+    this.pendingAttachmentPaths = new Map();
     this.syncListeners = [];
     // Track pending changes so UI can reactively show unsynced records
     this.pendingChangesCount = 0;
@@ -65,6 +82,11 @@ class WatermelonSyncManager {
     // itself as a continuation. Outliving sync() is the point: a replay that
     // stopped at the page cap resumes on the next sync instead of restarting.
     this.replayInProgress = false;
+    // What the server did with this sync's pushed records. `rejected` ids stay
+    // on the phone and are retried next sync; `discarded` ones were deleted
+    // here because the server can never accept them (a category removed on
+    // the server, an edit to an issue that no longer exists). Reset per sync.
+    this.pushReport = WatermelonSyncManager.emptyPushReport();
 
     // Immediately calculate initial pending changes (fire & forget)
     this.refreshPendingChanges();
@@ -88,6 +110,7 @@ class WatermelonSyncManager {
     this.notifyListeners({ phase: 'starting', progress: 0 });
 
     const syncStartTime = Date.now();
+    this.pushReport = WatermelonSyncManager.emptyPushReport();
 
     try {
       logger.info('WatermelonSyncManager: Initializing WatermelonDB synchronize', {
@@ -112,38 +135,46 @@ class WatermelonSyncManager {
       do {
         this.lastPullHadMore = false;
 
-        // eslint-disable-next-line no-await-in-loop
-        syncResult = await synchronize({
-          database: this.database,
-          pullChanges: async (args) => {
-            logger.info('WatermelonSyncManager: WatermelonDB calling pullChanges', { args });
-            this.notifyListeners({ phase: 'pulling', progress: 30 });
-            const result = await this.pullChanges(args);
-            logger.info(
-              'WatermelonSyncManager: pullChanges completed, returning result to WatermelonDB'
-            );
-            return result;
-          },
-          pushChanges: async (args) => {
-            logger.info('WatermelonSyncManager: WatermelonDB calling pushChanges', {
-              hasChanges: !!args.changes,
-              lastPulledAt: args.lastPulledAt,
-              changeKeys: args.changes ? Object.keys(args.changes) : null,
-            });
-            this.notifyListeners({ phase: 'pushing', progress: 70 });
-            const result = await this.pushChanges(args);
-            logger.info('WatermelonSyncManager: pushChanges completed');
-            return result;
-          },
-          migrationsEnabledAtVersion: this.database.schema.version,
-          log: (message) => {
-            logger.debug('WatermelonSyncManager: WatermelonDB log', { message });
-          },
-          // Add timeout to prevent hanging
-          sendCreatedAsUpdated: false,
-          // Allow WatermelonDB to handle conflict resolution
-          conflictResolver: null,
-        });
+        try {
+          // eslint-disable-next-line no-await-in-loop
+          syncResult = await synchronize({
+            database: this.database,
+            pullChanges: async (args) => {
+              logger.info('WatermelonSyncManager: WatermelonDB calling pullChanges', { args });
+              this.notifyListeners({ phase: 'pulling', progress: 30 });
+              const result = await this.pullChanges(args);
+              logger.info(
+                'WatermelonSyncManager: pullChanges completed, returning result to WatermelonDB'
+              );
+              return result;
+            },
+            pushChanges: async (args) => {
+              logger.info('WatermelonSyncManager: WatermelonDB calling pushChanges', {
+                hasChanges: !!args.changes,
+                lastPulledAt: args.lastPulledAt,
+                changeKeys: args.changes ? Object.keys(args.changes) : null,
+              });
+              this.notifyListeners({ phase: 'pushing', progress: 70 });
+              const result = await this.pushChanges(args);
+              logger.info('WatermelonSyncManager: pushChanges completed');
+              return result;
+            },
+            migrationsEnabledAtVersion: this.database.schema.version,
+            log: (message) => {
+              logger.debug('WatermelonSyncManager: WatermelonDB log', { message });
+            },
+            // Add timeout to prevent hanging
+            sendCreatedAsUpdated: false,
+            // Allow WatermelonDB to handle conflict resolution
+            conflictResolver: null,
+          });
+        } finally {
+          // Runs after WatermelonDB has saved this page's rows, and also when
+          // the push half fails after the pull rows were saved, so queued
+          // photo paths are never left waiting for a later sync.
+          // eslint-disable-next-line no-await-in-loop
+          await this.applyPendingAttachmentPaths();
+        }
 
         pagesPulled += 1;
 
@@ -194,6 +225,7 @@ class WatermelonSyncManager {
         progress: 100,
         lastSync: this.lastSyncTimestamp,
         duration: syncDuration,
+        pushReport: this.getPushReport(),
       });
 
       logger.info('WatermelonSyncManager: Sync operation completed successfully');
@@ -212,6 +244,18 @@ class WatermelonSyncManager {
         error: error.message,
         duration: syncDuration,
       });
+
+      // Every sync path (auto-sync, reconnect, lookup refresh, manual) ends up
+      // here, and most of them swallow the error. Announce "update required"
+      // as its own phase so the single listener mounted at the app root can
+      // prompt the user however the sync was started.
+      if (isAppUpdateRequired(error)) {
+        this.notifyListeners({
+          phase: SYNC_PHASE_UPDATE_REQUIRED,
+          progress: 0,
+          error: error.message,
+        });
+      }
 
       throw error;
     } finally {
@@ -280,17 +324,30 @@ class WatermelonSyncManager {
   /**
    * Pull changes from server (WatermelonDB sync protocol)
    */
-  async pullChanges({ lastPulledAt }) {
-    logger.info('WatermelonSyncManager: Starting pull changes', { lastPulledAt });
+  async pullChanges({ lastPulledAt, migration = null }) {
+    logger.info('WatermelonSyncManager: Starting pull changes', {
+      lastPulledAt,
+      migration: migration ? { from: migration.from, tables: migration.tables } : null,
+    });
 
     const pullStartTime = Date.now();
     let apiCallDuration = 0;
     let responseProcessingDuration = 0;
 
     try {
+      // WatermelonDB passes `migration` on the first sync after a local schema
+      // migration (e.g. v1 -> v3 added category columns). The server only
+      // sends rows modified after lastPulledAt, and the rows that gained
+      // columns were not modified, so an incremental pull would leave the new
+      // columns empty on this phone forever. Pull from scratch instead: the
+      // server treats `fullSync=1` (and an absent lastPulledAt) as "since the
+      // beginning", still scoped to the user's assignments.
+      const migrationSync = !!migration;
+
       // A replay is already in flight when the previous page said so, and this
       // request is the next page of it rather than a fresh incremental pull.
-      const continuingReplay = !!lastPulledAt && this.replayInProgress;
+      // A migration sync always starts over, even mid-replay.
+      const continuingReplay = !migrationSync && !!lastPulledAt && this.replayInProgress;
 
       // A stored watermark does not prove the device still holds the data that
       // watermark accounts for. After a reinstall or a cleared database the
@@ -312,8 +369,11 @@ class WatermelonSyncManager {
       // A continuation is by definition not a fresh install, so skip the check
       // outright — which also saves its four count queries per page.
       const needsBootstrap =
-        lastPulledAt && !continuingReplay ? await this.isLocalDatabaseEmpty() : false;
-      const fullSync = !continuingReplay && (this.forceFullSync || needsBootstrap);
+        lastPulledAt && !continuingReplay && !migrationSync
+          ? await this.isLocalDatabaseEmpty()
+          : false;
+      const fullSync =
+        migrationSync || (!continuingReplay && (this.forceFullSync || needsBootstrap));
 
       const params = {};
       if (fullSync) {
@@ -349,8 +409,11 @@ class WatermelonSyncManager {
       }
 
       if (fullSync) {
+        let reason = 'empty local database';
+        if (migrationSync) reason = 'schema migration';
+        else if (this.forceFullSync) reason = 'requested';
         logger.info('WatermelonSyncManager: Requesting a full pull', {
-          reason: this.forceFullSync ? 'requested' : 'empty local database',
+          reason,
           discardedWatermark: lastPulledAt,
         });
       }
@@ -503,6 +566,14 @@ class WatermelonSyncManager {
 
       logger.info('WatermelonSyncManager: Building return object for WatermelonDB');
 
+      // The server sends a category's issue types as a list or a comma-joined
+      // string; the local column is a string, so store a JSON array.
+      const categoryChanges = responseData.changes?.grm_issue_categories;
+      if (categoryChanges) {
+        categoryChanges.created = normalizeCategoryRows(categoryChanges.created);
+        categoryChanges.updated = normalizeCategoryRows(categoryChanges.updated);
+      }
+
       const returnData = {
         changes: responseData.changes,
         timestamp: responseData.timestamp,
@@ -566,6 +637,12 @@ class WatermelonSyncManager {
         apiCallDuration,
         responseProcessingDuration,
       });
+
+      // HTTP 426 from enforce_min_app_version: keep the error recognisable so
+      // the screens can show the update prompt instead of "Pull failed".
+      if (isAppUpdateRequired(error)) {
+        throw new AppUpdateRequiredError(getServerMessage(error) || error.message);
+      }
 
       throw new Error(`Pull failed: ${error.message}`);
     }
@@ -636,8 +713,8 @@ class WatermelonSyncManager {
       logger.info('WatermelonSyncManager: Preparing push data for backend');
 
       // ------------------------------------------------------------------
-      // 🔄 1. Filter changes → Issue Actions sync: grm_issues (created/updated) and
-      //       child tables (grm_issue_logs, grm_issue_comments, grm_issue_attachments created only)
+      // 1. Filter changes  Issue Actions sync: grm_issues (created/updated) and
+      // child tables (grm_issue_logs, grm_issue_comments, grm_issue_attachments created only)
       // ------------------------------------------------------------------
       const filteredChanges = {};
       let hasChangesToPush = false;
@@ -721,7 +798,17 @@ class WatermelonSyncManager {
         logger.info(
           'WatermelonSyncManager: No Issue Actions changes to push, skipping backend call'
         );
-        return; // WatermelonDB treats void as success
+        return undefined; // WatermelonDB treats void as success
+      }
+
+      // One sync can run several page rounds, and WatermelonDB offers the same
+      // unsent records on each. A record the server already refused during
+      // this sync is not sent again until the next sync.
+      if (this.allAlreadyRefused(filteredChanges)) {
+        logger.info(
+          'WatermelonSyncManager: Every pending record was refused this sync, not resending'
+        );
+        return { experimentalRejectedIds: this.refusedIdsFor(filteredChanges) };
       }
 
       const pushData = {
@@ -775,25 +862,54 @@ class WatermelonSyncManager {
 
       logger.info('WatermelonSyncManager: Push changes completed successfully');
 
-      // Process file URLs returned from backend for attachments
-      if (response?.file_urls?.grm_issue_attachments) {
-        await this.processFileUrlsResponse(response.file_urls.grm_issue_attachments);
+      // frappe-js-sdk hands back the whole JSON body, so the method's return
+      // value is under `message`. Reading `response.file_urls` directly never
+      // matched, which is why uploaded attachments kept no server URL.
+      const body = response?.message ?? response ?? {};
+
+      if (body.file_urls?.grm_issue_attachments) {
+        await this.processFileUrlsResponse(body.file_urls.grm_issue_attachments);
       }
 
-      // WatermelonDB expects void return from pushChanges per spec
+      return await this.applyPushOutcome(body);
     } catch (error) {
       logger.error('WatermelonSyncManager: Push changes failed', error, {
         errorName: error.name,
+        httpStatus: error.httpStatus,
+        excType: error.exc_type,
         response: error.response?.data,
       });
 
+      // The server refuses to sync with an app older than its minimum version
+      // (HTTP 426). Nothing on the phone is lost; it syncs after the update.
+      if (isAppUpdateRequired(error)) {
+        throw new AppUpdateRequiredError(getServerMessage(error) || error.message);
+      }
+
+      if (!(error instanceof Error) && error?.httpStatus) {
+        // frappe-js-sdk throws the response body, not an Error.
+        const serverMessage = getServerMessage(error);
+        if (error.httpStatus === 401) {
+          throw new Error('Authentication failed. Please log in again.');
+        }
+        if (error.httpStatus === 403) {
+          throw new Error(serverMessage || 'Permission denied.');
+        }
+        if (error.httpStatus === 413) {
+          throw new Error('File too large for upload. Please reduce file size and try again.');
+        }
+        throw new Error(`Push failed: ${serverMessage || error.message || error.httpStatus}`);
+      }
+
+      const rawMessage = `${error?.message || ''}`;
+
       // Enhanced error handling for different types of failures
-      if (error.code === 'NETWORK_ERROR' || error.message.includes('network')) {
+      if (error.code === 'NETWORK_ERROR' || rawMessage.includes('network')) {
         logger.error('WatermelonSyncManager: Network error during push, changes will be retried', {
           errorCode: error.code,
         });
         throw new Error('Network error during push. Changes will be retried on next sync.');
-      } else if (error.code === 'ECONNABORTED' || error.message.includes('timeout')) {
+      } else if (error.code === 'ECONNABORTED' || rawMessage.includes('timeout')) {
         logger.error(
           'WatermelonSyncManager: Request timeout during push, changes will be retried',
           {
@@ -821,8 +937,181 @@ class WatermelonSyncManager {
         }
       }
 
-      throw new Error(`Push failed: ${error.message}`);
+      throw new Error(`Push failed: ${rawMessage}`);
     }
+  }
+
+  static emptyPushReport() {
+    // codes: record id -> stable reason code, or null when the server sends
+    // codes but gave none. Ids absent from it came from a server too old to
+    // send codes at all.
+    return { rejected: {}, discarded: {}, reverted: {}, messages: {}, codes: {} };
+  }
+
+  /**
+   * Counts and the distinct server reasons for what this sync could not send.
+   * Every outcome that can carry a reason is counted, so a reason never shows
+   * next to zero counts. Each reason is `{ message, code }`; `code` is
+   * undefined when the server did not send codes (see describePushReasons).
+   */
+  getPushReport() {
+    const count = (byTable) => Object.values(byTable).reduce((total, ids) => total + ids.size, 0);
+    const { messages, codes } = this.pushReport;
+    const reasons = new Map();
+    Object.entries(messages).forEach(([id, message]) => {
+      const code = Object.prototype.hasOwnProperty.call(codes, id) ? codes[id] : undefined;
+      const key = `${code}\u0000${message}`;
+      if (!reasons.has(key)) reasons.set(key, { message, code });
+    });
+    return {
+      rejectedCount: count(this.pushReport.rejected),
+      discardedCount: count(this.pushReport.discarded),
+      revertedCount: count(this.pushReport.reverted),
+      reasons: [...reasons.values()],
+    };
+  }
+
+  refusedIdsFor(changes) {
+    const result = {};
+    Object.entries(changes).forEach(([table, tableChanges]) => {
+      const refused = this.pushReport.rejected[table];
+      if (!refused) return;
+      const ids = [...(tableChanges.created || []), ...(tableChanges.updated || [])]
+        .map((record) => record.id)
+        .filter((id) => refused.has(id));
+      if (ids.length) result[table] = ids;
+    });
+    return result;
+  }
+
+  allAlreadyRefused(changes) {
+    const pending = Object.entries(changes).flatMap(([table, tableChanges]) =>
+      [...(tableChanges.created || []), ...(tableChanges.updated || [])].map((record) => [
+        table,
+        record.id,
+      ])
+    );
+    return (
+      pending.length > 0 && pending.every(([table, id]) => this.pushReport.rejected[table]?.has(id))
+    );
+  }
+
+  /**
+   * Act on the server's verdict for each pushed record and tell WatermelonDB
+   * which ones must stay unsynced.
+   *
+   * - rejected: kept as local changes (permission not granted yet, a server
+   *   hiccup); retried on the next sync.
+   * - discarded: the server can never accept them (their category or issue was
+   *   deleted on the server). They are deleted here, with the comments, logs
+   *   and attachments of a discarded issue, so they stop blocking sync. The
+   *   server keeps a copy in its Error Log for an administrator.
+   *
+   * - reverted: an edit the server refused to an issue it keeps. The edit is
+   *   dropped: the record is marked synced here and the next pull brings the
+   *   server's version back. Only counted for the report.
+   *
+   * Discarded ids are also returned as rejected so WatermelonDB does not try
+   * to mark the just-deleted records as synced.
+   */
+  async applyPushOutcome(body) {
+    const rejected = body.rejected || {};
+    const discarded = body.discarded || {};
+    const reverted = body.reverted || {};
+    const messages = body.messages || {};
+    Object.assign(this.pushReport.messages, messages);
+    // A server that sends `codes` gives every refused record an entry, null
+    // when there is no stable reason; older servers send no `codes` at all.
+    if (body.codes && typeof body.codes === 'object') {
+      Object.keys(messages).forEach((id) => {
+        this.pushReport.codes[id] = body.codes[id] ?? null;
+      });
+    }
+
+    const remember = (target, byTable) => {
+      Object.entries(byTable).forEach(([table, ids]) => {
+        if (!target[table]) target[table] = new Set();
+        ids.forEach((id) => target[table].add(id));
+      });
+    };
+    remember(this.pushReport.rejected, rejected);
+    remember(this.pushReport.discarded, discarded);
+    remember(this.pushReport.reverted, reverted);
+
+    const destroyed = Object.keys(discarded).length
+      ? await this.destroyDiscardedRecords(discarded)
+      : {};
+
+    const keepUnsynced = {};
+    [rejected, discarded, destroyed].forEach((byTable) => {
+      Object.entries(byTable).forEach(([table, ids]) => {
+        keepUnsynced[table] = [...new Set([...(keepUnsynced[table] || []), ...ids])];
+      });
+    });
+
+    if (Object.keys(keepUnsynced).length) {
+      logger.warn('WatermelonSyncManager: Server did not accept some records', {
+        rejected: Object.fromEntries(Object.entries(rejected).map(([t, ids]) => [t, ids.length])),
+        discarded: Object.fromEntries(Object.entries(discarded).map(([t, ids]) => [t, ids.length])),
+        reasons: [...new Set(Object.values(body.messages || {}))],
+      });
+      return { experimentalRejectedIds: keepUnsynced };
+    }
+    return undefined;
+  }
+
+  async destroyDiscardedRecords(discarded) {
+    const db = this.database;
+    const issueIds = discarded.grm_issues || [];
+    const childTables = ['grm_issue_logs', 'grm_issue_comments', 'grm_issue_attachments'];
+    const localFiles = [];
+    const destroyedIds = {};
+
+    await db.write(async () => {
+      const doomed = [];
+      const tables = new Set([...Object.keys(discarded), ...(issueIds.length ? childTables : [])]);
+
+      for (const table of tables) {
+        const ids = discarded[table] || [];
+        const clauses = [];
+        if (ids.length) clauses.push(Q.where('id', Q.oneOf(ids)));
+        if (issueIds.length && childTables.includes(table)) {
+          clauses.push(Q.where('grm_issue', Q.oneOf(issueIds)));
+        }
+        // eslint-disable-next-line no-await-in-loop
+        const records = clauses.length
+          ? await db
+              .get(table)
+              .query(clauses.length > 1 ? Q.or(...clauses) : clauses[0])
+              .fetch()
+          : [];
+        records.forEach((record) => {
+          if (table === 'grm_issue_attachments' && record._raw.local_url) {
+            localFiles.push(record._raw.local_url);
+          }
+          (destroyedIds[table] = destroyedIds[table] || []).push(record.id);
+          doomed.push(record.prepareDestroyPermanently());
+        });
+      }
+
+      if (doomed.length) await db.batch(...doomed);
+      logger.warn('WatermelonSyncManager: Deleted records the server cannot accept', {
+        deletedCount: doomed.length,
+        issues: issueIds.length,
+      });
+    });
+
+    await Promise.all(
+      localFiles.map((uri) =>
+        FileSystem.deleteAsync(uri, { idempotent: true }).catch((error) =>
+          logger.warn('WatermelonSyncManager: Could not delete local attachment file', {
+            error: error.message,
+          })
+        )
+      )
+    );
+
+    return destroyedIds;
   }
 
   /**
@@ -842,6 +1131,20 @@ class WatermelonSyncManager {
    */
   getPendingChangesCount() {
     return this.pendingChangesCount;
+  }
+
+  /**
+   * Listen to the sync status of every sync manager instance, present and
+   * future. Returns a function that removes the listener.
+   * @param {Function} listener - Callback function for status updates
+   * @returns {Function}
+   */
+  static addGlobalSyncListener(listener) {
+    globalSyncListeners.push(listener);
+    return () => {
+      const index = globalSyncListeners.indexOf(listener);
+      if (index > -1) globalSyncListeners.splice(index, 1);
+    };
   }
 
   /**
@@ -868,7 +1171,7 @@ class WatermelonSyncManager {
    * @param {Object} status - Status update
    */
   notifyListeners(status) {
-    this.syncListeners.forEach((listener) => {
+    [...this.syncListeners, ...globalSyncListeners].forEach((listener) => {
       try {
         listener(status);
       } catch (error) {
@@ -1214,6 +1517,46 @@ class WatermelonSyncManager {
   }
 
   /**
+   * Apply local file paths queued while their attachment rows were still in
+   * flight (see pendingAttachmentPaths). Rows that still do not exist, for
+   * example because the pull was rejected, are dropped: the file stays on disk
+   * and the next full sync downloads it again.
+   */
+  async applyPendingAttachmentPaths() {
+    if (!this.pendingAttachmentPaths.size) {
+      return;
+    }
+    const pending = new Map(this.pendingAttachmentPaths);
+    this.pendingAttachmentPaths.clear();
+
+    try {
+      const rows = await this.database
+        .get('grm_issue_attachments')
+        .query(Q.where('id', Q.oneOf([...pending.keys()])))
+        .fetch();
+
+      if (rows.length) {
+        await this.database.write(async () => {
+          await this.database.batch(
+            ...rows.map((row) =>
+              row.prepareUpdate((record) => {
+                record.localUrl = pending.get(row.id);
+              })
+            )
+          );
+        });
+      }
+
+      logger.info('WatermelonSyncManager: Applied queued attachment paths', {
+        applied: rows.length,
+        dropped: pending.size - rows.length,
+      });
+    } catch (error) {
+      logger.error('WatermelonSyncManager: Error applying queued attachment paths', error);
+    }
+  }
+
+  /**
    * Update attachment record with local file path
    * @param {string} attachmentId - Attachment ID
    * @param {string} localPath - Local file path
@@ -1222,9 +1565,19 @@ class WatermelonSyncManager {
     try {
       const db = this.database;
 
-      await db.write(async () => {
-        const attachment = await db.get('grm_issue_attachments').find(attachmentId);
+      const collection = db.get('grm_issue_attachments');
+      const [attachment] = await collection.query(Q.where('id', attachmentId)).fetch();
 
+      if (!attachment) {
+        // Created by the pull now in progress: apply after synchronize().
+        this.pendingAttachmentPaths.set(attachmentId, localPath);
+        logger.debug('WatermelonSyncManager: Attachment row not applied yet, path queued', {
+          attachmentId,
+        });
+        return;
+      }
+
+      await db.write(async () => {
         await attachment.update((record) => {
           record.localUrl = localPath;
         });

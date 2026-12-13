@@ -20,13 +20,13 @@ export default request;
 // then you could wrap request (maybe besides /login if you don't want token there):
 //
 // const getTodos = () => request({
-//     url: '/todos',
+// url: '/todos',
 // });
 // Having this you can use react-query as usual:
 //
-//     const { data } = useQuery('todos', async () => {
-//         const response = await getTodos();
-//         return response;
-//     })
+// const { data } = useQuery('todos', async () => {
+// const response = await getTodos();
+// return response;
+// })
 
 // otherwise just as normal axios.get('http://someapi.com/api/todos', { headers: { Authorization: `Bearer ${token}`})

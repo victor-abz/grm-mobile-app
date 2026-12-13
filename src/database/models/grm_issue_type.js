@@ -6,6 +6,8 @@ export default class GrmIssueType extends Model {
 
   @field('type_name') typeName;
 
+  @field('escalates') escalates;
+
   // Add Frappe sync timestamp fields
   @date('creation') creation;
 

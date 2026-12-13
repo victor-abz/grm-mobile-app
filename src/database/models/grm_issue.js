@@ -51,6 +51,8 @@ export default class GrmIssue extends Model {
 
   @date('appeal_date') appealDate;
 
+  @field('appeal_reason') appealReason;
+
   // CRITICAL: Add Frappe sync timestamp fields
   @date('creation') creation;
 

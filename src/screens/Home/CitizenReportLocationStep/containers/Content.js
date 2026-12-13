@@ -19,6 +19,7 @@ import CustomDropDownPicker from '../../../../components/CustomDropDownPicker/Cu
 import { DataContext } from '../../../../providers/DataProvider';
 import watermelonManager from '../../../../database/watermelonManager';
 import { colors } from '../../../../utils/colors';
+import { getAccessibleRegionIds } from '../../../../utils/regionScope';
 import { logger } from '../../../../utils/logger';
 import { styles } from './Content.styles';
 import { processRegions } from '../../../../utils/citizenReportUtils';
@@ -225,6 +226,7 @@ export const Content = ({ stepOneParams, stepTwoParams, regions = [] }) => {
   const { t } = useTranslation();
   const navigation = useNavigation();
   const {
+    dataManager,
     userRegionService,
     regionError,
     isLoading: dataLoading,
@@ -243,6 +245,44 @@ export const Content = ({ stepOneParams, stepTwoParams, regions = [] }) => {
 
   const processedRegions = useMemo(() => processRegions(regions, projectId), [regions, projectId]);
 
+  // The region table now syncs the user's subtree *plus its ancestors*, because
+  // without the ancestors there is no path to cascade through. Ancestors are
+  // navigation only: the server rejects a write whose region sits outside the
+  // assignment subtree, so the picker must not offer them as a final answer.
+  // null = not resolved yet, [] = resolved to nothing.
+  const [accessibleRegionIds, setAccessibleRegionIds] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const resolveScope = async () => {
+      try {
+        const userContext = await dataManager.getUserContext();
+        const ids = await getAccessibleRegionIds(userContext);
+        if (!cancelled) setAccessibleRegionIds(ids);
+      } catch (error) {
+        logger.error('Could not resolve region scope for the location picker', error);
+        if (!cancelled) setAccessibleRegionIds([]);
+      }
+    };
+
+    resolveScope();
+    return () => {
+      cancelled = true;
+    };
+  }, [dataManager]);
+
+  // Fail open while the scope is unresolved or genuinely empty. Blocking every
+  // region would leave the reporter unable to submit at all, and the server
+  // gate is the real boundary — this is a guard rail, not the lock.
+  const isSelectableRegion = useCallback(
+    (regionId) =>
+      !accessibleRegionIds || accessibleRegionIds.length === 0
+        ? true
+        : accessibleRegionIds.includes(regionId),
+    [accessibleRegionIds]
+  );
+
   // State for region selection with auto-selection logic
   const [selectedRegion, setSelectedRegion] = useState(null);
   const [regionHierarchy, setRegionHierarchy] = useState([]);
@@ -260,18 +300,45 @@ export const Content = ({ stepOneParams, stepTwoParams, regions = [] }) => {
   const [showMap, setShowMap] = useState(true);
   const [mapHtml, setMapHtml] = useState('');
 
+  // Get children regions for a specific parent using processed regions.
+  //
+  // `parentRegion` comes straight off the WatermelonDB column via
+  // `@field('parent_region')`, so it is a plain id string. The old
+  // `region.parentRegion?.id` read `undefined` on every record, every filter
+  // returned [], and the cascade was dead for every user on every device —
+  // which is why a reporter with a whole district under them still only ever
+  // saw the single auto-selected cell. The `?.id` fallback stays for the
+  // relation-shaped records some callers still pass in.
+  const getRegionChildren = useCallback(
+    (parentId) =>
+      processedRegions.filter((region) => {
+        const parent = region.parentRegion?.id ?? region.parentRegion;
+        return parent === parentId;
+      }),
+    [processedRegions]
+  );
+
   // Filter regions based on user access and hierarchy - with auto-selection logic
   // Uses processed regions for consistent data structure
   const availableRegions = useMemo(() => {
     if (!processedRegions || processedRegions.length === 0) {
-      console.log('🔍 [LOCATION] No processed regions available');
+      console.log('[LOCATION] No processed regions available');
       return [];
     }
 
-    // Get top-level regions (regions without parent)
-    const topLevelRegions = processedRegions.filter((region) => !region.parentRegion);
+    // Roots of the forest we actually hold: a region is a root when it has no
+    // parent, or when its parent was never synced to this device. Testing only
+    // for "no parent" was wrong the moment the backend started shipping
+    // ancestors — a province whose country stayed behind looked like a child
+    // of nothing on the server and like an orphan here, so it disappeared from
+    // the first level entirely.
+    const syncedIds = new Set(processedRegions.map((region) => region.id));
+    const topLevelRegions = processedRegions.filter((region) => {
+      const parent = region.parentRegion?.id ?? region.parentRegion;
+      return !parent || !syncedIds.has(parent);
+    });
 
-    console.log('🔍 [LOCATION] Available regions:', {
+    console.log('[LOCATION] Available regions:', {
       total: processedRegions.length,
       topLevel: topLevelRegions.length,
     });
@@ -279,23 +346,28 @@ export const Content = ({ stepOneParams, stepTwoParams, regions = [] }) => {
     // If no top-level regions, use all regions as available
     const available = topLevelRegions.length > 0 ? topLevelRegions : processedRegions;
 
-    // **AUTO-SELECTION**: If user has only one accessible region level, automatically select it
-    if (available.length === 1 && !selectedRegion) {
-      console.log('🔍 [LOCATION] Auto-selecting single available region:', available[0]);
+    // **AUTO-SELECTION**: skip the picker only when there is genuinely one
+    // choice — one region, nothing beneath it, and the user may actually file
+    // against it. Auto-selecting an ancestor would hand the reporter a region
+    // the server then refuses, which is how every issue from a PIU-assigned
+    // device ended up stamped "PIU".
+    const onlyOption = available.length === 1 ? available[0] : null;
+    const canAutoSelect =
+      onlyOption &&
+      !selectedRegion &&
+      isSelectableRegion(onlyOption.id) &&
+      getRegionChildren(onlyOption.id).length === 0;
+
+    if (canAutoSelect) {
+      console.log('[LOCATION] Auto-selecting single available region:', onlyOption.id);
       setTimeout(() => {
-        setSelectedRegion(available[0]);
-        setRegionHierarchy([available[0].id]);
+        setSelectedRegion(onlyOption);
+        setRegionHierarchy([onlyOption.id]);
       }, 100);
     }
 
     return available;
-  }, [processedRegions, selectedRegion]);
-
-  // Get children regions for a specific parent using processed regions
-  const getRegionChildren = useCallback(
-    (parentId) => processedRegions.filter((region) => region.parentRegion?.id === parentId),
-    [processedRegions]
-  );
+  }, [processedRegions, selectedRegion, isSelectableRegion, getRegionChildren]);
 
   // Get regions for a specific hierarchy level
   const getRegionsForLevel = useCallback(
@@ -317,7 +389,16 @@ export const Content = ({ stepOneParams, stepTwoParams, regions = [] }) => {
   }, [regionHierarchy, getRegionsForLevel]);
 
   // Auto-hide region input if only one option available
-  const shouldHideRegionInput = useMemo(() => availableRegions.length === 1, [availableRegions]);
+  // Only collapse the picker when the single option is one the reporter may
+  // actually file against and nothing sits beneath it. Otherwise the picker
+  // stays, because there is still a choice to make.
+  const shouldHideRegionInput = useMemo(
+    () =>
+      availableRegions.length === 1 &&
+      isSelectableRegion(availableRegions[0].id) &&
+      getRegionChildren(availableRegions[0].id).length === 0,
+    [availableRegions, isSelectableRegion, getRegionChildren]
+  );
 
   const updateMapDisplay = () => {
     const initialLat = selectedMapLocation?.latitude || currentLocation?.latitude || -1.9441;
@@ -337,10 +418,10 @@ export const Content = ({ stepOneParams, stepTwoParams, regions = [] }) => {
 
   const initializeLocationStep = async () => {
     try {
-      console.log('🏗️ Initializing CitizenReportLocationStep...');
+      console.log('Initializing CitizenReportLocationStep...');
 
       if (regionError) {
-        console.error('❌ Region error detected:', regionError);
+        console.error('Region error detected:', regionError);
         return;
       }
 
@@ -352,25 +433,25 @@ export const Content = ({ stepOneParams, stepTwoParams, regions = [] }) => {
         return;
       }
 
-      console.log(`🔍 [LOCATION] Loaded ${processedRegions.length} processed regions`);
+      console.log(`[LOCATION] Loaded ${processedRegions.length} processed regions`);
       setIsInitialized(true);
 
       // Try to get cached location - FIX: Handle null response properly
       try {
         const cachedLocation = await userRegionService.getCachedLocation();
         if (cachedLocation) {
-          console.log('📱 Found cached location:', cachedLocation);
+          console.log('Found cached location:', cachedLocation);
           setCurrentLocation(cachedLocation);
           setSelectedMapLocation(cachedLocation);
         } else {
-          console.log('📱 No cached location found');
+          console.log('No cached location found');
         }
       } catch (error) {
-        console.warn('⚠️ Error getting cached location:', error);
+        console.warn('Error getting cached location:', error);
         // Continue without cached location
       }
     } catch (error) {
-      console.error('🔍 [LOCATION] Error initializing location step:', error);
+      console.error('[LOCATION] Error initializing location step:', error);
       setLocationError({
         type: 'INITIALIZATION_ERROR',
         message: error.message,
@@ -393,7 +474,7 @@ export const Content = ({ stepOneParams, stepTwoParams, regions = [] }) => {
     setLocationError(null);
 
     try {
-      console.log('🔍 Requesting location permission...');
+      console.log('Requesting location permission...');
 
       const permissionResult = await userRegionService.requestLocationPermission();
 
@@ -413,7 +494,7 @@ export const Content = ({ stepOneParams, stepTwoParams, regions = [] }) => {
         setSelectedMapLocation(locationResult.location);
 
         Alert.alert(
-          '📍 Location Detected',
+          'Location Detected',
           `Current location obtained successfully. ${
             nearestRegion
               ? `Nearest region: ${nearestRegion.region.regionName}`
@@ -428,7 +509,7 @@ export const Content = ({ stepOneParams, stepTwoParams, regions = [] }) => {
         });
       }
     } catch (error) {
-      console.error('❌ Error getting location:', error);
+      console.error('Error getting location:', error);
       setLocationError({
         type: 'LOCATION_ERROR',
         message: error.message,
@@ -448,7 +529,7 @@ export const Content = ({ stepOneParams, stepTwoParams, regions = [] }) => {
 
     setSelectedMapLocation(location);
 
-    console.log('🗺️ Location selected on map:', location);
+    console.log('Location selected on map:', location);
   };
 
   const handleMapMessage = (event) => {
@@ -477,13 +558,13 @@ export const Content = ({ stepOneParams, stepTwoParams, regions = [] }) => {
 
   const handleRegionSelection = useCallback(
     debounce((selectedRegionId, level = 0) => {
-      console.log(`🔍 [LOCATION] Region selected at level ${level}:`, selectedRegionId);
+      console.log(`[LOCATION] Region selected at level ${level}:`, selectedRegionId);
 
       // Find the selected region using processed regions data
       const region = processedRegions.find((r) => r.id === selectedRegionId);
 
       if (!region) {
-        console.error('🔍 [LOCATION] Selected region not found:', selectedRegionId);
+        console.error('[LOCATION] Selected region not found:', selectedRegionId);
         return;
       }
 
@@ -492,22 +573,27 @@ export const Content = ({ stepOneParams, stepTwoParams, regions = [] }) => {
       newHierarchy[level] = selectedRegionId;
       setRegionHierarchy(newHierarchy);
 
-      // Set the selected region
-      setSelectedRegion(region);
+      // An ancestor is a signpost, not a destination. Tapping it moves the
+      // breadcrumb down a level but leaves nothing selected, so "Next" stays
+      // disabled rather than letting the reporter fill in a whole form and
+      // then collect a permission error from the server on submit.
+      if (isSelectableRegion(selectedRegionId)) {
+        setSelectedRegion(region);
+      } else {
+        setSelectedRegion(null);
+      }
 
       // Get children for next level
       const children = getRegionChildren(selectedRegionId);
 
       if (children.length > 0) {
-        console.log(
-          `🔍 [LOCATION] Found ${children.length} child regions for ${region.regionName}`
-        );
+        console.log(`[LOCATION] Found ${children.length} child regions for ${region.regionName}`);
         // We'll handle showing children in the render method
       } else {
-        console.log(`🔍 [LOCATION] Final region selected: ${region.regionName}`);
+        console.log(`[LOCATION] Final region selected: ${region.regionName}`);
       }
     }, 300),
-    [regionHierarchy, processedRegions, getRegionChildren]
+    [regionHierarchy, processedRegions, getRegionChildren, isSelectableRegion]
   );
 
   const handleNearestRegionSelect = () => {
@@ -540,7 +626,7 @@ export const Content = ({ stepOneParams, stepTwoParams, regions = [] }) => {
       return;
     }
 
-    // ✅ FIXED: Properly structure location params with administrative_region
+    // FIXED: Properly structure location params with administrative_region
     const locationParams = {
       // Set administrative_region as the primary field
       administrative_region: selectedRegion.id,
@@ -858,7 +944,7 @@ export const Content = ({ stepOneParams, stepTwoParams, regions = [] }) => {
         {/* Current level selector using processed region data */}
         <CustomDropDownPicker
           schema={{
-            // ✅ OPTIMIZED: Use processed region properties
+            // OPTIMIZED: Use processed region properties
             label: 'regionName',
             value: 'id',
           }}
@@ -872,9 +958,18 @@ export const Content = ({ stepOneParams, stepTwoParams, regions = [] }) => {
             }
           }}
           onSelectItem={(item) => {
-            console.log('🔍 [LOCATION] Region selected via dropdown:', item);
+            console.log('[LOCATION] Region selected via dropdown:', item);
           }}
         />
+
+        {/* Say why Next is still disabled. Without this the reporter taps a
+            region, sees the breadcrumb grow, and has no idea the form is
+            waiting on them to go one level deeper. */}
+        {regionHierarchy.length > 0 && !selectedRegion && (
+          <Text style={{ fontSize: 12, color: '#b26a00', marginTop: 8 }}>
+            {t('Keep going until you reach a location you cover.')}
+          </Text>
+        )}
 
         {/* Show children if available */}
         {regionHierarchy.length > 0 &&
@@ -888,7 +983,7 @@ export const Content = ({ stepOneParams, stepTwoParams, regions = [] }) => {
                   </Text>
                   <CustomDropDownPicker
                     schema={{
-                      // ✅ OPTIMIZED: Use processed region properties
+                      // OPTIMIZED: Use processed region properties
                       label: 'regionName',
                       value: 'id',
                     }}

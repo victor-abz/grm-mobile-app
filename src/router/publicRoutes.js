@@ -1,14 +1,8 @@
 import React from 'react';
-import { createStackNavigator } from '@react-navigation/stack';
-import Onboarding from '../screens/Onboarding';
 import AuthStack from '../screens/Auth';
 
-const Stack = createStackNavigator();
-const PublicRoutes = () => (
-  <Stack.Navigator>
-    <Stack.Screen name="OnboardingStack" component={Onboarding} options={{ headerShown: false }} />
-    <Stack.Screen options={{ headerShown: false }} name="AuthStack" component={AuthStack} />
-  </Stack.Navigator>
-);
+// Signed-out users go straight to the sign-in screen (with its language
+// switch); there is no separate onboarding step any more.
+const PublicRoutes = () => <AuthStack />;
 
 export default PublicRoutes;

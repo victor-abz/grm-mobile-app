@@ -46,18 +46,18 @@ const IssueSearch = ({
       try {
         setLoading(true);
 
-        console.log('🔍 [IssueSearch] Loading user context from DataManager...');
+        console.log('[IssueSearch] Loading user context from DataManager...');
 
         // Get user context from DataManager
         let context = null;
         if (dataManager) {
           context = dataManager.getUserContext();
-          console.log('🔍 [IssueSearch] User context from DataManager:', context);
+          console.log('[IssueSearch] User context from DataManager:', context);
         }
 
         // Fallback: Try to get user context directly from WatermelonDB
         if (!context) {
-          console.warn('⚠️ [IssueSearch] No DataManager context, trying WatermelonDB directly');
+          console.warn('[IssueSearch] No DataManager context, trying WatermelonDB directly');
           try {
             const userContextData = await watermelonManager.getUserContext(username);
             if (userContextData) {
@@ -69,13 +69,10 @@ const IssueSearch = ({
                 },
                 ...userContextData,
               };
-              console.log('🔍 [IssueSearch] User context from WatermelonDB:', context);
+              console.log('[IssueSearch] User context from WatermelonDB:', context);
             }
           } catch (wmError) {
-            console.warn(
-              '⚠️ [IssueSearch] Could not load user context from WatermelonDB:',
-              wmError
-            );
+            console.warn('[IssueSearch] Could not load user context from WatermelonDB:', wmError);
           }
         }
 
@@ -94,7 +91,7 @@ const IssueSearch = ({
           };
         }
 
-        console.log('🔍 [IssueSearch] Final user context:', context);
+        console.log('[IssueSearch] Final user context:', context);
         setUserContext(context);
       } catch (error) {
         console.error('Error loading initial data:', error);

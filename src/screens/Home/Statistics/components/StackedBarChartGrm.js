@@ -51,7 +51,7 @@ const StackedBarChartGrm = ({ data, labels }) => {
     );
   }
 
-  console.log('📊 [CHART] Rendering with data:', { data, labels });
+  console.log('[CHART] Rendering with data:', { data, labels });
 
   // Get all categories/types
   const keys = Object.keys(data);
@@ -64,7 +64,7 @@ const StackedBarChartGrm = ({ data, labels }) => {
     barColors: keys.map((_, index) => getChartColor(index)),
   };
 
-  console.log('📊 [CHART] Transformed data:', chartData);
+  console.log('[CHART] Transformed data:', chartData);
 
   return (
     <View style={{ marginVertical: 8 }}>

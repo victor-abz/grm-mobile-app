@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Q } from '@nozbe/watermelondb';
 import watermelonManager from '../database/watermelonManager';
 import { getAccessibleRegionIds } from '../utils/regionScope';
+import { buildVisibilityConditions, getIssueVisibilityRule } from '../utils/categoryRules';
 
 const PAGE_SIZE = 20;
 
@@ -35,8 +36,17 @@ const emptyPagination = (page = 1) => ({
  * - assigned  — everything in scope, any status ("what I am responsible for")
  * - open      — everything in scope that has not reached the final status
  * - resolved  — everything in scope that has reached the final status
+ *
+ * Issues in a restricted category (e.g. GBV) are also left out unless the
+ * user may open them (see utils/categoryRules). The server already filters
+ * these on sync; this covers records still held on the phone.
  */
-export const useIssueSearchPagination = (currentUserId, statuses = [], userContext = null) => {
+export const useIssueSearchPagination = (
+  currentUserId,
+  statuses = [],
+  userContext = null,
+  categories = []
+) => {
   const [tabData, setTabData] = useState({
     open: emptyTab(),
     assigned: emptyTab(),
@@ -87,10 +97,29 @@ export const useIssueSearchPagination = (currentUserId, statuses = [], userConte
     };
   }, [userContext]);
 
+  // Restricted-category rule, keyed by content so a re-emitted categories
+  // list with the same data does not reload every tab.
+  const visibilityKey = useMemo(
+    () => JSON.stringify(getIssueVisibilityRule(categories, userContext, currentUserId)),
+    [categories, userContext, currentUserId]
+  );
+  const visibilityConditions = useMemo(
+    () => buildVisibilityConditions(Q, JSON.parse(visibilityKey)),
+    [visibilityKey]
+  );
+
+  useEffect(() => {
+    // Visibility changed: cached tab results are stale.
+    loadedTabsRef.current.clear();
+  }, [visibilityKey]);
+
   // Build the WatermelonDB clauses for a tab.
   const getTabQueryClauses = useCallback(
     (tab) => {
-      const clauses = [Q.where('administrative_region', Q.oneOf(regionIds || []))];
+      const clauses = [
+        Q.where('administrative_region', Q.oneOf(regionIds || [])),
+        ...visibilityConditions,
+      ];
 
       if (finalStatusIds.length > 0) {
         if (tab === 'resolved') {
@@ -102,7 +131,7 @@ export const useIssueSearchPagination = (currentUserId, statuses = [], userConte
 
       return clauses;
     },
-    [finalStatusIds, regionIds]
+    [finalStatusIds, regionIds, visibilityConditions]
   );
 
   const fetchTabData = useCallback(
@@ -175,12 +204,15 @@ export const useIssueSearchPagination = (currentUserId, statuses = [], userConte
     if (!currentUserId || regionIds === null) return;
 
     try {
-      const counts = await watermelonManager.getIssueCountsByRegionScope(regionIds);
+      const counts = await watermelonManager.getIssueCountsByRegionScope(
+        regionIds,
+        visibilityConditions
+      );
       setIssueCounts(counts);
     } catch (error) {
       console.error('Error loading issue counts:', error);
     }
-  }, [currentUserId, regionIds]);
+  }, [currentUserId, regionIds, visibilityConditions]);
 
   // Load data when tab becomes active or when dependencies change
   useEffect(() => {

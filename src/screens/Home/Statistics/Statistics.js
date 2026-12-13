@@ -11,6 +11,8 @@ import watermelonManager from '../../../database/watermelonManager';
 import { colors } from '../../../utils/colors';
 import { logger } from '../../../utils/logger';
 import { AuthContext } from '../../../providers/AuthProvider';
+import { filterAccessibleIssues } from '../../../utils/categoryRules';
+import useUserContext from '../../../hooks/useUserContext';
 
 // Chart components
 import PieChartGrm from './components/PieChartGrm';
@@ -38,7 +40,7 @@ const getChangeSymbol = (change) => {
 };
 
 const Statistics = ({
-  issues = [],
+  issues: allIssues = [],
   categories = [],
   types = [],
   statuses = [],
@@ -52,6 +54,15 @@ const Statistics = ({
 
   const { credentials } = useContext(AuthContext);
   const username = credentials?.username;
+
+  // Leave out issues in a restricted category (e.g. GBV) the user may not
+  // open, so the figures and breakdowns do not reveal them. Count nothing
+  // until the user's roles have loaded, rather than everything.
+  const { userContext: roleContext, loading: roleContextLoading } = useUserContext();
+  const issues = useMemo(
+    () => (roleContextLoading ? [] : filterAccessibleIssues(allIssues, categories, roleContext)),
+    [allIssues, categories, roleContext, roleContextLoading]
+  );
 
   // Log screen load
   useEffect(() => {
@@ -260,7 +271,7 @@ const Statistics = ({
       const categoryData = {};
       const typeData = {};
 
-      console.log('📊 [STATISTICS] Starting monthly comparison data processing');
+      console.log('[STATISTICS] Starting monthly comparison data processing');
       console.log('Categories:', categories.length);
       console.log('Types:', types.length);
 
@@ -281,7 +292,7 @@ const Statistics = ({
         }
       });
 
-      console.log('📊 [STATISTICS] Initialized data structures:');
+      console.log('[STATISTICS] Initialized data structures:');
       console.log('Category labels:', Object.keys(categoryData));
       console.log('Type labels:', Object.keys(typeData));
 
@@ -312,7 +323,7 @@ const Statistics = ({
         });
       }
 
-      console.log('📊 [STATISTICS] Monthly data processed:');
+      console.log('[STATISTICS] Monthly data processed:');
       console.log('Months:', last3Months);
       console.log('Category data:', categoryData);
       console.log('Type data:', typeData);

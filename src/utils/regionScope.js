@@ -14,7 +14,7 @@ import { logger } from './logger';
  *
  * @param {object} userContext Parsed `user_context.context_data`.
  * @returns {Promise<string[]>} Region ids, deduped. Empty when the user has no
- *   assignments — callers must treat that as "show nothing", not "show all".
+ * assignments — callers must treat that as "show nothing", not "show all".
  */
 export const getAccessibleRegionIds = async (userContext) => {
   const seeds = (userContext?.accessible_regions || [])

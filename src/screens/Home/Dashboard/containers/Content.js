@@ -16,9 +16,10 @@ import BG1 from '../../../../../assets/BG_1.webp';
 import BG2 from '../../../../../assets/BG_2.webp';
 import BG9 from '../../../../../assets/BG_9.webp';
 import smallRectangle from '../../../../../assets/small-rectangle.webp';
-import lookupDataManager from '../../../../services/LookupDataManager';
 import dataManager from '../../../../services/DataManager';
 import { logger } from '../../../../utils/logger';
+import { getAppDownloadUrl, isAppUpdateRequired } from '../../../../utils/syncErrors';
+import { promptAppUpdateRequired } from '../../../../utils/version';
 
 const screenWidth = Dimensions.get('window').width;
 
@@ -32,14 +33,13 @@ const Content = () => {
   useEffect(() => {
     logger.userAction('screen_load', 'Dashboard/Content');
 
+    // DataManager.performBackgroundSync pulls the latest lookup data and issues
+    // (skipped when offline) and never throws. LookupDataManager has no such
+    // method any more: lookups now arrive through the WatermelonDB sync.
     const triggerBackgroundSync = async () => {
-      try {
-        logger.info('Dashboard: Starting background sync');
-        await lookupDataManager.performBackgroundSync();
-        logger.info('Dashboard: Background sync completed successfully');
-      } catch (error) {
-        logger.warn('Dashboard: Background sync failed', error);
-      }
+      logger.info('Dashboard: Starting background sync');
+      await dataManager.performBackgroundSync();
+      logger.info('Dashboard: Background sync finished');
     };
 
     // Trigger sync after a short delay to not block initial render
@@ -67,6 +67,9 @@ const Content = () => {
         }
       } catch (err) {
         logger.error('Dashboard: Error syncing pending changes', err);
+        if (isAppUpdateRequired(err)) {
+          promptAppUpdateRequired(t, getAppDownloadUrl());
+        }
       }
     };
     syncPendingChanges();

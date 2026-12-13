@@ -1,5 +1,6 @@
 import watermelonManager from '../database/watermelonManager';
 import { logger } from '../utils/logger';
+import { parseIssueTypes } from '../utils/categoryRules';
 
 /**
  * Lookup Data Manager - Pure Sync-First Approach
@@ -127,11 +128,18 @@ class LookupDataManager {
       }
 
       // Convert WatermelonDB records to plain objects
-      const data = records.map((record) => ({
-        id: record.id,
-        name: record.name || record.title || record.label,
-        ...record._raw,
-      }));
+      const data = records.map((record) => {
+        const item = {
+          id: record.id,
+          name: record.name || record.title || record.label,
+          ...record._raw,
+        };
+        // Categories store their issue types as a JSON string; hand callers an array.
+        if (tableName === 'grm_issue_categories') {
+          item.issue_types = parseIssueTypes(record._raw.issue_types);
+        }
+        return item;
+      });
 
       logger.info('LookupDataManager: Records converted to plain objects', {
         type,
@@ -173,19 +181,19 @@ class LookupDataManager {
    * Force sync and refresh all lookup data
    */
   async refreshData() {
-    console.log('🔄 [LOOKUP] Force refreshing all lookup data...');
+    console.log('[LOOKUP] Force refreshing all lookup data...');
 
     if (!this.syncManager) {
-      console.warn('⚠️ [LOOKUP] Cannot refresh - no sync manager available');
+      console.warn('[LOOKUP] Cannot refresh - no sync manager available');
       return false;
     }
 
     try {
       await this.syncManager.sync();
-      console.log('✅ [LOOKUP] Data refresh completed');
+      console.log('[LOOKUP] Data refresh completed');
       return true;
     } catch (error) {
-      console.error('❌ [LOOKUP] Data refresh failed:', error);
+      console.error('[LOOKUP] Data refresh failed:', error);
       return false;
     }
   }
@@ -196,10 +204,10 @@ class LookupDataManager {
   getSyncStatus() {
     if (this.syncManager) {
       const status = this.syncManager.getSyncStatus();
-      console.log('📊 [LOOKUP] Current sync status:', status);
+      console.log('[LOOKUP] Current sync status:', status);
       return status;
     }
-    console.log('📊 [LOOKUP] No sync manager - returning offline status');
+    console.log('[LOOKUP] No sync manager - returning offline status');
     return { isActive: false, lastSync: null };
   }
 
@@ -207,70 +215,70 @@ class LookupDataManager {
    * Test sync connectivity
    */
   async testSync() {
-    console.log('🔧 [LOOKUP] Testing sync connectivity...');
+    console.log('[LOOKUP] Testing sync connectivity...');
 
     if (!this.syncManager) {
-      console.warn('⚠️ [LOOKUP] Cannot test sync - no sync manager available');
+      console.warn('[LOOKUP] Cannot test sync - no sync manager available');
       return false;
     }
 
     try {
       const result = await this.syncManager.testConnection();
-      console.log('🔧 [LOOKUP] Sync test result:', result);
+      console.log('[LOOKUP] Sync test result:', result);
       return result;
     } catch (error) {
-      console.error('❌ [LOOKUP] Sync test failed:', error);
+      console.error('[LOOKUP] Sync test failed:', error);
       return false;
     }
   }
 
   getIssueCategories() {
-    console.log('📋 [LOOKUP] Getting issue categories...');
+    console.log('[LOOKUP] Getting issue categories...');
     return this.getData('categories');
   }
 
   getIssueTypes() {
-    console.log('📋 [LOOKUP] Getting issue types...');
+    console.log('[LOOKUP] Getting issue types...');
     return this.getData('types');
   }
 
   getIssueStatuses() {
-    console.log('📋 [LOOKUP] Getting issue statuses...');
+    console.log('[LOOKUP] Getting issue statuses...');
     return this.getData('statuses');
   }
 
   getIssueDepartments() {
-    console.log('📋 [LOOKUP] Getting issue departments...');
+    console.log('[LOOKUP] Getting issue departments...');
     return this.getData('departments');
   }
 
   getIssueAgeGroups() {
-    console.log('📋 [LOOKUP] Getting issue age groups...');
+    console.log('[LOOKUP] Getting issue age groups...');
     return this.getData('age_groups');
   }
 
   getIssueCitizenGroups() {
-    console.log('📋 [LOOKUP] Getting issue citizen groups...');
+    console.log('[LOOKUP] Getting issue citizen groups...');
     return this.getData('citizen_groups');
   }
 
   getIssueEscalationReasons() {
-    console.log('📋 [LOOKUP] Getting issue escalation reasons...');
+    console.log('[LOOKUP] Getting issue escalation reasons...');
     return this.getData('escalation_reasons');
   }
 
   getProjects() {
-    console.log('📋 [LOOKUP] Getting projects...');
+    console.log('[LOOKUP] Getting projects...');
     return this.getData('projects');
   }
 
   getAdministrativeRegions() {
-    console.log('📋 [LOOKUP] Getting administrative regions...');
+    console.log('[LOOKUP] Getting administrative regions...');
     return this.getData('regions');
   }
 
   getAdministrativeLevelTypes() {
-    console.log('📋 [LOOKUP] Getting administrative level types...');
+    console.log('[LOOKUP] Getting administrative level types...');
     return this.getData('admin_levels');
   }
 
@@ -278,7 +286,7 @@ class LookupDataManager {
    * Get local data counts for debugging
    */
   getDataCounts() {
-    console.log('📊 [LOOKUP] Getting data counts for debugging...');
+    console.log('[LOOKUP] Getting data counts for debugging...');
 
     const types = [
       'categories',
@@ -299,14 +307,14 @@ class LookupDataManager {
       try {
         const data = this.getFromLocalDB(type);
         counts[type] = data.length;
-        console.log(`📊 [LOOKUP] ${type}: ${data.length} records`);
+        console.log(`[LOOKUP] ${type}: ${data.length} records`);
       } catch (error) {
-        console.error(`❌ [LOOKUP] Error counting ${type}:`, error);
+        console.error(`[LOOKUP] Error counting ${type}:`, error);
         counts[type] = 'error';
       }
     }
 
-    console.log('📊 [LOOKUP] Data counts summary:', counts);
+    console.log('[LOOKUP] Data counts summary:', counts);
     return counts;
   }
 }

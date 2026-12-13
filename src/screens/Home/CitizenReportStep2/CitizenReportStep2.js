@@ -11,11 +11,11 @@ const CitizenReportStep2 = ({ route }) => {
     <SafeAreaView style={customStyles.container}>
       <Content
         stepOneParams={params.stepOneParams}
-        //   issueCategories={issueCategories}
-        //   issueTypes={issueTypes}
-        //   issueSubTypes={issueSubTypes}
-        //   issueComponents={issueComponents}
-        //   issueSubComponents={issueSubComponents}
+        // issueCategories={issueCategories}
+        // issueTypes={issueTypes}
+        // issueSubTypes={issueSubTypes}
+        // issueComponents={issueComponents}
+        // issueSubComponents={issueSubComponents}
       />
     </SafeAreaView>
   );

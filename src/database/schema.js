@@ -1,7 +1,7 @@
 import { appSchema, tableSchema } from '@nozbe/watermelondb';
 
 export default appSchema({
-  version: 1,
+  version: 3,
   tables: [
     tableSchema({
       name: 'grm_issues',
@@ -46,6 +46,7 @@ export default appSchema({
         { name: 'rated_date', type: 'number', isOptional: true },
         { name: 'appeal_submitted', type: 'boolean', isOptional: true },
         { name: 'appeal_date', type: 'number', isOptional: true },
+        { name: 'appeal_reason', type: 'string', isOptional: true },
         { name: 'creation', type: 'number' },
         { name: 'modified', type: 'number' },
         { name: 'created_at', type: 'number' },
@@ -113,6 +114,12 @@ export default appSchema({
         { name: 'confidentiality_level', type: 'string' },
         { name: 'redirection_protocol', type: 'string' },
         { name: 'administrative_level', type: 'string', isOptional: true, isIndexed: true },
+        // v3: JSON-encoded array of GRM Issue Type ids this category applies to
+        // (empty = applies to every type). Read it with parseIssueTypes().
+        { name: 'issue_types', type: 'string', isOptional: true },
+        { name: 'referral_message', type: 'string', isOptional: true },
+        { name: 'escalation_role', type: 'string', isOptional: true },
+        { name: 'handler_role', type: 'string', isOptional: true },
         { name: 'creation', type: 'number' },
         { name: 'modified', type: 'number' },
         { name: 'created_at', type: 'number' },
@@ -145,6 +152,8 @@ export default appSchema({
       name: 'grm_issue_types',
       columns: [
         { name: 'type_name', type: 'string' },
+        // v3: whether issues of this type follow the escalation ladder.
+        { name: 'escalates', type: 'boolean', isOptional: true },
         { name: 'creation', type: 'number' },
         { name: 'modified', type: 'number' },
         { name: 'created_at', type: 'number' },

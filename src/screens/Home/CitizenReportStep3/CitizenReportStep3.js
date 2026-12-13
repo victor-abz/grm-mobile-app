@@ -9,7 +9,7 @@ const CitizenReportStep3 = ({ route, statuses = [] }) => {
   const { params } = route;
   const customStyles = styles();
 
-  console.log('🔍 [CitizenReportStep3] Component received statuses:', statuses?.length || 0);
+  console.log('[CitizenReportStep3] Component received statuses:', statuses?.length || 0);
 
   return (
     <SafeAreaView style={customStyles.container}>

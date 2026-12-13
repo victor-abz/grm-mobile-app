@@ -8,9 +8,10 @@ import watermelonManager from '../../../database/watermelonManager';
 import { useData } from '../../../providers/DataProvider';
 import { AuthContext } from '../../../providers/AuthProvider';
 import { styles } from './IssueActions.styles';
+import { canAccessIssue } from '../../../utils/categoryRules';
 import Content from './containers/Content';
 
-const IssueActions = ({ route, navigation, issue, statuses = [] }) => {
+const IssueActions = ({ route, navigation, issue, statuses = [], categories = [] }) => {
   const { params } = route;
   const customStyles = styles();
   const { t } = useTranslation();
@@ -24,7 +25,7 @@ const IssueActions = ({ route, navigation, issue, statuses = [] }) => {
   // Get the issue from route params or from the observable
   const issueData = Array.isArray(issue) && issue.length > 0 ? issue[0] : issue || params.item;
 
-  console.log('🔍 [IssueActions] Component received:', {
+  console.log('[IssueActions] Component received:', {
     issueId: params?.issueId || params?.item?.id,
     issueData: issueData ? 'Present' : 'Missing',
     statusesCount: statuses?.length || 0,
@@ -37,18 +38,18 @@ const IssueActions = ({ route, navigation, issue, statuses = [] }) => {
       try {
         setLoading(true);
 
-        console.log('🔍 [IssueActions] Loading user context from DataManager...');
+        console.log('[IssueActions] Loading user context from DataManager...');
 
         // Get user context from DataManager (same pattern as IssueSearch)
         let context = null;
         if (dataManager) {
           context = dataManager.getUserContext();
-          console.log('🔍 [IssueActions] User context from DataManager:', context);
+          console.log('[IssueActions] User context from DataManager:', context);
         }
 
         // Fallback: Try to get user context directly from WatermelonDB
         if (!context) {
-          console.warn('⚠️ [IssueActions] No DataManager context, trying WatermelonDB directly');
+          console.warn('[IssueActions] No DataManager context, trying WatermelonDB directly');
           try {
             const userContextData = await watermelonManager.getUserContext(username);
             if (userContextData) {
@@ -60,13 +61,10 @@ const IssueActions = ({ route, navigation, issue, statuses = [] }) => {
                 },
                 ...userContextData,
               };
-              console.log('🔍 [IssueActions] User context from WatermelonDB:', context);
+              console.log('[IssueActions] User context from WatermelonDB:', context);
             }
           } catch (wmError) {
-            console.warn(
-              '⚠️ [IssueActions] Could not load user context from WatermelonDB:',
-              wmError
-            );
+            console.warn('[IssueActions] Could not load user context from WatermelonDB:', wmError);
           }
         }
 
@@ -85,7 +83,7 @@ const IssueActions = ({ route, navigation, issue, statuses = [] }) => {
           };
         }
 
-        console.log('🔍 [IssueActions] Final user context:', context);
+        console.log('[IssueActions] Final user context:', context);
         setUserContext(context);
       } catch (error) {
         console.error('Error loading IssueActions data:', error);
@@ -149,10 +147,28 @@ const IssueActions = ({ route, navigation, issue, statuses = [] }) => {
     );
   }
 
+  // Restricted category (e.g. GBV): only holders of the role may act on it.
+  const issueCategoryId = issueData?._raw?.category || issueData?.category;
+  const issueCategory = categories.find((item) => item.id === issueCategoryId) || null;
+  const accessAllowed = canAccessIssue(issueData, issueCategory, userContext);
+
+  if (!accessAllowed) {
+    return (
+      <SafeAreaView style={customStyles.container}>
+        <View style={{ padding: 20, alignItems: 'center' }}>
+          <Text style={{ fontSize: 16, color: 'gray', textAlign: 'center' }}>
+            {t('issue_restricted_category')}
+          </Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={customStyles.container}>
       <Content
         userContext={userContext}
+        accessAllowed={accessAllowed}
         issue={issueData}
         navigation={navigation}
         statuses={statuses}
@@ -169,6 +185,8 @@ const enhance = withObservables(['route'], ({ route }) => {
     const observables = {
       // Get statuses for action buttons
       statuses: watermelonManager.getDatabase().get('grm_issue_statuses').query().observe(),
+      // Needed to tell whether the issue's category is restricted to a role.
+      categories: watermelonManager.getDatabase().get('grm_issue_categories').query().observe(),
     };
 
     // If we have an issueId, observe the specific issue
